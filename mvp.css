@@ -744,25 +744,88 @@ button {
 }
 
 /* 证书页 */
+.cert-nick-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cert-nick-input {
+  flex: 1;
+  min-width: 0;
+  border: 1.5px solid #d1d5db;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+  background: #f9fafb;
+  color: #111827;
+}
+
+.cert-nick-input:focus {
+  outline: none;
+  border-color: #1a73e8;
+  background: #fff;
+}
+
 .poster-preview {
   width: 100%;
   border-radius: 10px;
   border: 1px solid #e5e7eb;
   display: block;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
 }
 
 .poster-tip {
   text-align: center;
-  font-size: 13px;
+  font-size: 12.5px;
   color: #4b5563;
-  margin: 10px 0 0;
+  margin: 10px 0 8px;
+}
+
+.copy-style-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.copy-tab {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 8px;
+  padding: 7px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.copy-tab.active {
+  border-color: #1a73e8;
+  background: #e8f0fe;
+  color: #1a73e8;
+}
+
+.share-preview-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #334155;
+  word-break: break-word;
 }
 
 .poster-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 12px;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.poster-actions .full-span {
+  grid-column: 1 / -1;
 }
 
 .site-footer {

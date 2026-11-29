@@ -705,6 +705,19 @@
         err: '警惕性太低，建议先装睡三小时看看对方下一句发什么。'
       }
     ];
+    if (isHard()) {
+      questions.push({
+        sender: '领导（单发给你）',
+        msg: '“呵呵，好的 🙂”',
+        options: [
+          '领导心情超好，对我微微一笑',
+          '完蛋了，他已经准备找我谈心了',
+          '单纯手滑点错了表情'
+        ],
+        correct: 1,
+        err: '在中文互联网里，那个微笑表情 🙂 从来不是善意的微笑！'
+      });
+    }
 
     let qIdx = 0;
     const chatBox = $('div', 'chat-box');
@@ -1026,9 +1039,10 @@
     box.appendChild($('p', 'captcha-sub', '最后一关：手机电量只剩 1% 且没带充电宝，这时微信弹出重要消息，你会？'));
 
     const choices = [
-      { label: '火速截图/打字回复“马上回”然后直接关机保命', tag: '极限求生型人类' },
-      { label: '盯着屏幕祈祷这 1% 能撑过未来半小时', tag: '玄学电量信仰者' },
-      { label: '先点开热搜看一眼，顺便把电耗干', tag: '重度手机依赖人' }
+      { label: '火速打字回“马上回”然后秒关机保命', tag: '1%电量战神' },
+      { label: '盯着屏幕祈祷这 1% 能撑过半小时', tag: '玄学续命大师' },
+      { label: '先点开热搜吃口瓜，顺便把电耗干', tag: '死前必看热搜人' },
+      { label: '假装没看见，明天说手机昨晚没电了', tag: '已读不回艺术家' }
     ];
 
     const list = $('div', 'option-list');
@@ -1040,17 +1054,43 @@
     choices.forEach((c) => {
       const btn = $('button', 'option-btn', c.label);
       btn.onclick = () => {
+        if (btn.disabled) return;
         btn.classList.add('right');
+        list.querySelectorAll('button').forEach((b) => { b.disabled = true; });
         state.soulTag = c.tag;
         st.className = 'status-line ok';
-        st.textContent = '灵魂契合度 100%，正在为你签发人类认证证书…';
+        st.textContent = `灵魂标签锁定【${c.tag}】，正在签发人类认证书…`;
         passLevel();
       };
       list.appendChild(btn);
     });
   }
 
-  // ================= 证书结算页（Canvas 2D 原生海报） =================
+  function copyTextCompat(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy(text));
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ================= 证书结算页（Canvas 2D 原生海报 + 微信群裂变套件） =================
 
   function renderCertificate(box) {
     clearTimeout(rescueTimer);
@@ -1061,7 +1101,6 @@
     const hintCount = state.metrics.filter((m) => m.hintUsed).length;
 
     const hard = isHard();
-    // 含人量计算（挂钩真实耗时、翻车次数与跳过次数；地狱模式扣分更狠）
     const errPenalty = hard ? 6 : 4;
     let humanPct = 99 - state.totalErrors * errPenalty - skippedCount * 10 - hintCount * 3;
     if (totalTimeSec < 20) humanPct -= 12;
@@ -1079,150 +1118,301 @@
       if (scoreM > scoreH) hardest = m;
     });
 
+    const certNo = `CN-${new Date().getFullYear()}-${String(1000 + ((totalTimeSec * 73 + state.totalErrors * 19 + humanPct * 11) % 8999))}`;
     const roast = state.totalErrors === 0
-      ? `在${hard ? '地狱模式' : '普通模式'}全程 0 翻车仅用 ${totalTimeSec} 秒，稳得系统都怀疑你偷偷开了脚本。`
-      : `在「${hardest.title}」狂翻车 ${hardest.errors} 次，${state.soulTag}实锤了。`;
+      ? `在${hard ? '地狱模式' : '普通模式'}全程 0 翻车仅用 ${totalTimeSec} 秒，稳得系统怀疑你偷偷开了外挂。`
+      : `在「${hardest.title}」狂翻车 ${hardest.errors} 次，${state.soulTag}实锤，建议发群里自证清白。`;
 
-    // 生成 9:16 竖版高清 Canvas 海报（地狱模式解锁黑金配色）
-    const canvas = document.createElement('canvas');
-    canvas.width = 720;
-    canvas.height = 1120;
-    const ctx = canvas.getContext('2d');
-
-    ctx.fillStyle = hard ? '#090d16' : '#f1f5f9';
-    ctx.fillRect(0, 0, 720, 1120);
-
-    ctx.fillStyle = hard ? '#111827' : '#ffffff';
-    roundRect(ctx, 36, 36, 648, 1048, 28);
-    ctx.fill();
-    ctx.strokeStyle = hard ? '#d97706' : '#cbd5e1';
-    ctx.lineWidth = hard ? 4 : 3;
-    ctx.stroke();
-
-    // 顶部验证头
-    ctx.fillStyle = hard ? '#1e293b' : '#1a73e8';
-    roundRectTop(ctx, 36, 36, 648, 150, 28);
-    ctx.fill();
-
-    ctx.fillStyle = hard ? '#fbbf24' : 'rgba(255,255,255,0.88)';
-    ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText(hard ? 'HELL MODE · HARDCORE CERTIFICATE' : 'HUMAN VERIFICATION CERTIFICATE', 74, 92);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 42px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText(hard ? '我不是人机 · 黑金认证书' : '我不是人机 · 人类认证书', 74, 148);
-
-    // 含人量主数字
-    ctx.fillStyle = hard ? '#94a3b8' : '#64748b';
-    ctx.font = '26px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText(hard ? '经地狱模式 10 轮极限折磨，你的含人量为' : '经系统 10 轮严苛折磨，你的含人量为', 74, 260);
-
-    ctx.fillStyle = hard ? '#fbbf24' : '#1a73e8';
-    ctx.font = 'bold 124px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText(`${humanPct}%`, 70, 395);
-
-    // 认证等级徽章
-    ctx.fillStyle = hard ? 'rgba(251,191,36,0.16)' : '#e8f0fe';
-    roundRect(ctx, 74, 430, 405, 58, 14);
-    ctx.fill();
-    ctx.fillStyle = hard ? '#fcd34d' : '#1967d2';
-    ctx.font = 'bold 28px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText(`认证等级：${rank}`, 94, 469);
-
-    // 盖章图形
-    ctx.save();
-    ctx.translate(545, 365);
-    ctx.rotate(-0.22);
-    ctx.strokeStyle = hard ? '#f59e0b' : '#d93025';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 76, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, 62, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = hard ? '#fbbf24' : '#d93025';
-    ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(hard ? '硬核活人' : '非人机', 0, -4);
-    ctx.font = 'bold 20px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText(hard ? '地狱通关' : '核验通过', 0, 26);
-    ctx.restore();
-
-    // 数据区
-    ctx.fillStyle = hard ? '#1e293b' : '#f8fafc';
-    roundRect(ctx, 74, 520, 572, 140, 18);
-    ctx.fill();
-    ctx.strokeStyle = hard ? '#334155' : '#e2e8f0';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const stats = [
-      ['通关耗时', `${totalTimeSec} 秒`],
-      ['累计翻车', `${state.totalErrors} 次`],
-      ['灵魂标签', state.soulTag]
+    // 四维人味诊断（按真实关卡翻车数计算）
+    const getDim = (id, base) => {
+      const m = state.metrics.find((x) => x.id === id);
+      if (!m) return base;
+      if (m.skipped) return 45;
+      return Math.max(25, Math.min(99, 96 - m.errors * 18 - (m.hintUsed ? 8 : 0)));
+    };
+    const dims = [
+      { label: '抗广告套路力', val: getDim('fake-close', 88) },
+      { label: '抢票防脚本感', val: getDim('ticket-slider', 85) },
+      { label: '微信潜台词十级', val: getDim('wechat-subtext', 90) },
+      { label: '手贱克制指数', val: getDim('dont-press', 82) }
     ];
-    stats.forEach((item, i) => {
-      const sx = 104 + i * 185;
-      ctx.fillStyle = hard ? '#94a3b8' : '#64748b';
-      ctx.font = '22px -apple-system, PingFang SC, sans-serif';
-      ctx.fillText(item[0], sx, 568);
-      ctx.fillStyle = hard ? '#f8fafc' : '#0f172a';
-      ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
-      ctx.fillText(item[1], sx, 618);
-    });
 
-    // 毒舌评语
-    ctx.fillStyle = hard ? '#fbbf24' : '#0f172a';
-    ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText('系统毒舌评语：', 74, 725);
-    ctx.fillStyle = hard ? '#e2e8f0' : '#334155';
-    ctx.font = '26px -apple-system, PingFang SC, sans-serif';
-    wrapText(ctx, roast, 74, 772, 572, 40);
+    // 昵称定制条
+    let savedNick = '';
+    try { savedNick = localStorage.getItem('not-a-robot-nick') || ''; } catch (_) {}
 
-    // 底部引导区
-    ctx.strokeStyle = hard ? '#334155' : '#e2e8f0';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(74, 920);
-    ctx.lineTo(646, 920);
-    ctx.stroke();
-
-    ctx.fillStyle = hard ? '#cbd5e1' : '#475569';
-    ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText('长按保存图片，发群里看看谁才是真人类', 74, 980);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '20px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText(hard ? '《我不是人机》硬核活人·地狱限定版' : '《我不是人机》10 关极速内测版', 74, 1022);
+    const nickRow = $('div', 'cert-nick-row');
+    const nickInput = $('input', 'cert-nick-input');
+    nickInput.type = 'text';
+    nickInput.maxLength = 12;
+    nickInput.placeholder = '输入群昵称印上证书（选填，默认“某位群友”）';
+    nickInput.value = savedNick;
+    const nickApplyBtn = $('button', 'secondary-btn', '印上名字');
+    nickRow.appendChild(nickInput);
+    nickRow.appendChild(nickApplyBtn);
+    box.appendChild(nickRow);
 
     const img = document.createElement('img');
     img.className = 'poster-preview';
     img.alt = '我不是人机认证证书';
-    img.src = canvas.toDataURL('image/png');
     box.appendChild(img);
 
-    box.appendChild($('p', 'poster-tip', '👆 长按上方证书图片即可保存发微信群'));
+    let lastDataUrl = '';
+    function drawPoster(nickname) {
+      const displayName = (nickname || '').trim() || '某位群友';
+      const canvas = document.createElement('canvas');
+      canvas.width = 720;
+      canvas.height = 1240;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = hard ? '#090d16' : '#eef2f7';
+      ctx.fillRect(0, 0, 720, 1240);
+
+      ctx.fillStyle = hard ? '#111827' : '#ffffff';
+      roundRect(ctx, 32, 32, 656, 1176, 28);
+      ctx.fill();
+      ctx.strokeStyle = hard ? '#d97706' : '#cbd5e1';
+      ctx.lineWidth = hard ? 4 : 3;
+      ctx.stroke();
+
+      // 顶部验证头
+      ctx.fillStyle = hard ? '#1e293b' : '#1a73e8';
+      roundRectTop(ctx, 32, 32, 656, 152, 28);
+      ctx.fill();
+
+      ctx.fillStyle = hard ? '#fbbf24' : 'rgba(255,255,255,0.88)';
+      ctx.font = 'bold 21px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(hard ? 'HELL MODE · HARDCORE CERTIFICATE' : 'HUMAN VERIFICATION CERTIFICATE', 68, 86);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 40px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(hard ? '我不是人机 · 黑金认证书' : '我不是人机 · 人类认证书', 68, 144);
+
+      // 受测人与编号
+      ctx.fillStyle = hard ? '#94a3b8' : '#64748b';
+      ctx.font = '22px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(`受测人：${displayName}`, 68, 228);
+      ctx.textAlign = 'right';
+      ctx.fillText(`编号 ${certNo}`, 652, 228);
+      ctx.textAlign = 'left';
+
+      // 含人量主数字
+      ctx.fillStyle = hard ? '#cbd5e1' : '#475569';
+      ctx.font = '24px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(hard ? '经地狱模式 10 轮极限折磨，含人量核定为' : '经系统 10 轮反套路核验，含人量核定为', 68, 274);
+
+      ctx.fillStyle = hard ? '#fbbf24' : '#1a73e8';
+      ctx.font = 'bold 120px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(`${humanPct}%`, 64, 398);
+
+      // 认证等级徽章
+      ctx.fillStyle = hard ? 'rgba(251,191,36,0.16)' : '#e8f0fe';
+      roundRect(ctx, 68, 426, 410, 56, 14);
+      ctx.fill();
+      ctx.fillStyle = hard ? '#fcd34d' : '#1967d2';
+      ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(`认证等级：${rank}`, 88, 463);
+
+      // 双圈印章
+      ctx.save();
+      ctx.translate(550, 368);
+      ctx.rotate(-0.22);
+      ctx.strokeStyle = hard ? '#f59e0b' : '#d93025';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 74, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 60, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = hard ? '#fbbf24' : '#d93025';
+      ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(hard ? '硬核活人' : '非人机', 0, -4);
+      ctx.font = 'bold 19px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(hard ? '地狱通关' : '核验通过', 0, 25);
+      ctx.restore();
+
+      // 三项核心数据条
+      ctx.fillStyle = hard ? '#1e293b' : '#f8fafc';
+      roundRect(ctx, 68, 506, 584, 124, 16);
+      ctx.fill();
+      ctx.strokeStyle = hard ? '#334155' : '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const stats = [
+        ['通关耗时', `${totalTimeSec} 秒`],
+        ['累计翻车', `${state.totalErrors} 次`],
+        ['灵魂标签', state.soulTag]
+      ];
+      stats.forEach((item, i) => {
+        const sx = 94 + i * 190;
+        ctx.fillStyle = hard ? '#94a3b8' : '#64748b';
+        ctx.font = '20px -apple-system, PingFang SC, sans-serif';
+        ctx.fillText(item[0], sx, 548);
+        ctx.fillStyle = hard ? '#f8fafc' : '#0f172a';
+        ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
+        ctx.fillText(item[1], sx, 594);
+      });
+
+      // 四维人味诊断进度条
+      ctx.fillStyle = hard ? '#fbbf24' : '#0f172a';
+      ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText('四维人味诊断：', 68, 682);
+
+      dims.forEach((d, i) => {
+        const y = 720 + i * 48;
+        ctx.fillStyle = hard ? '#cbd5e1' : '#334155';
+        ctx.font = '21px -apple-system, PingFang SC, sans-serif';
+        ctx.fillText(d.label, 68, y);
+
+        const barX = 250;
+        const barW = 320;
+        ctx.fillStyle = hard ? '#1e293b' : '#e2e8f0';
+        roundRect(ctx, barX, y - 16, barW, 18, 9);
+        ctx.fill();
+
+        ctx.fillStyle = hard ? '#f59e0b' : '#1a73e8';
+        roundRect(ctx, barX, y - 16, Math.max(24, Math.round((barW * d.val) / 100)), 18, 9);
+        ctx.fill();
+
+        ctx.fillStyle = hard ? '#fcd34d' : '#1e293b';
+        ctx.font = 'bold 20px -apple-system, PingFang SC, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${d.val}%`, 648, y);
+        ctx.textAlign = 'left';
+      });
+
+      // 毒舌评语
+      ctx.fillStyle = hard ? '#fbbf24' : '#0f172a';
+      ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText('系统毒舌评语：', 68, 940);
+      ctx.fillStyle = hard ? '#e2e8f0' : '#334155';
+      ctx.font = '24px -apple-system, PingFang SC, sans-serif';
+      wrapText(ctx, roast, 68, 982, 584, 36);
+
+      // 底部装饰条码与引导（无诱导强制分享）
+      ctx.strokeStyle = hard ? '#334155' : '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(68, 1074);
+      ctx.lineTo(652, 1074);
+      ctx.stroke();
+
+      ctx.fillStyle = hard ? '#e2e8f0' : '#334155';
+      ctx.font = 'bold 23px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText('群里谁含人量比我高？长按保存晒战绩', 68, 1126);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '19px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(hard ? '《我不是人机》地狱黑金认证 · 纯娱乐自测' : '《我不是人机》10 关含人量测试', 68, 1164);
+
+      // 本地绘制装饰条码
+      const bx0 = 540;
+      const by0 = 1098;
+      ctx.fillStyle = hard ? '#475569' : '#94a3b8';
+      for (let k = 0; k < 22; k += 1) {
+        const w = (k % 3 === 0) ? 4 : 2;
+        ctx.fillRect(bx0 + k * 5, by0, w, 66);
+      }
+
+      lastDataUrl = canvas.toDataURL('image/png');
+      img.src = lastDataUrl;
+    }
+
+    drawPoster(savedNick);
+
+    const applyNick = () => {
+      sfx.click();
+      const val = nickInput.value.trim();
+      try { localStorage.setItem('not-a-robot-nick', val); } catch (_) {}
+      drawPoster(val);
+      st.className = 'status-line ok';
+      st.textContent = val ? `已将「${val}」印上证书，长按保存发群吧！` : '已恢复默认称呼并更新证书。';
+    };
+    nickApplyBtn.onclick = applyNick;
+    nickInput.onkeydown = (e) => { if (e.key === 'Enter') applyNick(); };
+
+    box.appendChild($('p', 'poster-tip', '👆 长按上方证书图片即可保存发微信群 / 朋友圈'));
+
+    // 3 种群聊风格文案切换
+    const copyTemplates = [
+      {
+        name: '挑衅群友',
+        text: () => `我在《我不是人机》${hard ? '【地狱模式】' : ''}测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨卡在「${hardest.title}」！群里谁敢来比一下含人量？`
+      },
+      {
+        name: '凡尔赛炫耀',
+        text: () => `随手测了下《我不是人机》${hard ? '地狱黑金版' : ''}，居然拿了 ${humanPct}% 含人量，认证为「${rank} · ${state.soulTag}」，就这？你们应该也能轻松过吧😏`
+      },
+      {
+        name: '甩锅吐槽',
+        text: () => `救命！这破测试《我不是人机》差点把我测成脚本，我在「${hardest.title}」翻车 ${hardest.errors} 次，最终含人量 ${humanPct}%，你们帮我看看这题是不是有病😂`
+      }
+    ];
+
+    let activeCopyIdx = 0;
+    const tabs = $('div', 'copy-style-tabs');
+    const previewBox = $('div', 'share-preview-box');
+
+    function syncCopyPreview() {
+      previewBox.textContent = copyTemplates[activeCopyIdx].text();
+      tabs.querySelectorAll('.copy-tab').forEach((t, i) => {
+        t.classList.toggle('active', i === activeCopyIdx);
+      });
+    }
+
+    copyTemplates.forEach((tpl, i) => {
+      const tab = $('button', 'copy-tab', tpl.name);
+      tab.onclick = () => {
+        sfx.click();
+        activeCopyIdx = i;
+        syncCopyPreview();
+      };
+      tabs.appendChild(tab);
+    });
+    box.appendChild(tabs);
+    box.appendChild(previewBox);
+    syncCopyPreview();
 
     const actions = $('div', 'poster-actions');
-    const copyBtn = $('button', 'primary-btn', '一键复制吐槽文案');
-    const replayBtn = $('button', 'secondary-btn', hard ? '切回普通再测' : '挑战地狱模式');
+    const copyBtn = $('button', 'primary-btn full-span', '一键复制上方群聊文案');
+    const saveBtn = $('button', 'secondary-btn', '下载高清证书');
+    const replayBtn = $('button', 'secondary-btn', hard ? '切回普通再测' : '🔥 挑战地狱模式');
     actions.appendChild(copyBtn);
+    actions.appendChild(saveBtn);
     actions.appendChild(replayBtn);
     box.appendChild(actions);
 
     const st = $('div', 'status-line');
     box.appendChild(st);
 
-    const shareText = `我在《我不是人机》${hard ? '【地狱模式】' : ''}测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨的是在「${hardest.title}」！你敢不敢来测？`;
-
     copyBtn.onclick = async () => {
       sfx.click();
-      try {
-        await navigator.clipboard.writeText(shareText);
+      const txt = copyTemplates[activeCopyIdx].text();
+      const ok = await copyTextCompat(txt);
+      if (ok) {
         st.className = 'status-line ok';
-        st.textContent = '已复制吐槽文案，快去微信群粘贴晒图吧！';
+        st.textContent = '已复制文案！搭配长按保存的证书发群效果最佳。';
+      } else {
+        st.className = 'status-line';
+        st.textContent = '请长按上方虚线框内的文案手动复制。';
+      }
+    };
+
+    saveBtn.onclick = () => {
+      sfx.click();
+      try {
+        const a = document.createElement('a');
+        a.href = lastDataUrl;
+        a.download = `我不是人机-${hard ? '黑金证书' : '人类证书'}-${humanPct}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        st.className = 'status-line ok';
+        st.textContent = '已触发下载；如微信内无法直接下载，请长按证书图片保存。';
       } catch (_) {
         st.className = 'status-line';
-        st.textContent = shareText;
+        st.textContent = '请直接长按上方证书图片保存到相册。';
       }
     };
 
