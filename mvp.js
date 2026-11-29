@@ -4,6 +4,8 @@
   const root = document.getElementById('levelRoot');
   const sub = document.getElementById('levelSubtitle');
   const statBadge = document.getElementById('statBadge');
+  const streakBadge = document.getElementById('streakBadge');
+  const heroHook = document.getElementById('heroHook');
   const progressFill = document.getElementById('progressFill');
   const resetBtn = document.getElementById('resetBtn');
   const soundToggleBtn = document.getElementById('soundToggleBtn');
@@ -20,12 +22,21 @@
   };
 
   function vibrate(ms = 25) {
+    if (!soundEnabled) return;
     try {
       if (navigator.vibrate) navigator.vibrate(ms);
     } catch (_) {}
   }
 
-  function tone(freq = 520, duration = 0.08, type = 'sine', gainVal = 0.06, delay = 0) {
+  function unlockAudio() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (_) {}
+  }
+  document.addEventListener('pointerdown', unlockAudio, { passive: true, once: true });
+
+  function tone(freq = 520, duration = 0.08, type = 'sine', gainVal = 0.06, delay = 0, slideTo = null) {
     if (!soundEnabled) return;
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -35,6 +46,7 @@
       const gain = audioCtx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, t0);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + duration);
       gain.gain.setValueAtTime(gainVal, t0);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
       osc.connect(gain);
@@ -45,22 +57,26 @@
   }
 
   const sfx = {
-    click: () => { tone(640, 0.045, 'triangle', 0.05); vibrate(10); },
+    click: () => { tone(660, 0.04, 'triangle', 0.05); vibrate(10); },
+    tick: () => { tone(880, 0.03, 'sine', 0.03); },
+    dodge: () => { tone(360, 0.11, 'sine', 0.055, 0, 740); vibrate(15); },
+    align: () => { tone(920, 0.04, 'triangle', 0.04); vibrate(8); },
     wrong: () => {
-      tone(190, 0.12, 'sawtooth', 0.07, 0);
-      tone(145, 0.14, 'sawtooth', 0.06, 0.09);
-      vibrate([35, 30, 45]);
+      tone(220, 0.13, 'sawtooth', 0.065, 0, 130);
+      tone(145, 0.16, 'sawtooth', 0.055, 0.1, 95);
+      vibrate([35, 25, 45]);
     },
-    ok: () => {
-      tone(523.25, 0.08, 'triangle', 0.06, 0);
-      tone(659.25, 0.09, 'triangle', 0.06, 0.07);
-      tone(783.99, 0.14, 'triangle', 0.07, 0.14);
-      vibrate(20);
+    ok: (streak = 1) => {
+      const boost = Math.min(streak - 1, 5) * 30;
+      tone(523.25 + boost, 0.08, 'triangle', 0.06, 0);
+      tone(659.25 + boost, 0.09, 'triangle', 0.06, 0.065);
+      tone(783.99 + boost, 0.14, 'triangle', 0.075, 0.13);
+      vibrate([16, 20, 16]);
     },
     stamp: () => {
-      tone(160, 0.15, 'square', 0.08, 0);
-      tone(95, 0.2, 'triangle', 0.09, 0.05);
-      vibrate(40);
+      tone(160, 0.15, 'square', 0.08, 0, 82);
+      tone(95, 0.22, 'triangle', 0.09, 0.05);
+      vibrate(45);
     }
   };
 
@@ -71,6 +87,8 @@
     idx: 0,
     difficulty: 'normal', // 'normal' | 'hard'
     totalErrors: 0,
+    streak: 0,
+    maxStreak: 0,
     startTime: Date.now(),
     levelStartTime: Date.now(),
     soulTag: '深夜刷手机选手',
@@ -99,8 +117,11 @@
   function updateHeader() {
     const total = levels.length;
     if (brandTag) {
-      brandTag.textContent = isHard() ? '地狱模式' : '极速内测版';
+      brandTag.textContent = isHard() ? '地狱模式' : '含人量核验';
       brandTag.classList.toggle('hard', isHard());
+    }
+    if (heroHook) {
+      heroHook.hidden = state.idx > 0;
     }
     if (state.idx < total) {
       sub.textContent = `第 ${state.idx + 1} / ${total} 关：${levels[state.idx].title}`;
@@ -108,6 +129,10 @@
     } else {
       sub.textContent = isHard() ? '认证完成：地狱模式黑金证书' : '认证完成：人类身份核验结果';
       progressFill.style.width = '100%';
+    }
+    if (streakBadge) {
+      streakBadge.hidden = state.streak < 2;
+      streakBadge.textContent = `🔥 连过 ${state.streak}`;
     }
     statBadge.textContent = `翻车 ${state.totalErrors} 次`;
   }
@@ -171,6 +196,7 @@
     return {
       recordError: (msg) => {
         state.totalErrors += 1;
+        state.streak = 0;
         metric.errors += 1;
         updateHeader();
         sfx.wrong();
@@ -186,7 +212,10 @@
     };
   }
 
+  let transitioning = false;
   function passLevel(isSkip = false) {
+    if (transitioning) return;
+    transitioning = true;
     clearTimeout(rescueTimer);
     if (activeCleanup) {
       activeCleanup();
@@ -194,18 +223,35 @@
     }
     const metric = ensureMetric(state.idx);
     metric.timeMs = Date.now() - state.levelStartTime;
-    if (!isSkip) sfx.ok();
+    if (!isSkip) {
+      state.streak = metric.errors === 0 ? state.streak + 1 : 0;
+      if (state.streak > state.maxStreak) state.maxStreak = state.streak;
+      sfx.ok(Math.max(1, state.streak));
+      const cardEl = root.querySelector('.captcha-card');
+      if (cardEl) {
+        const banner = $('div', 'pass-banner');
+        banner.appendChild($('div', 'pass-banner-icon', '✓'));
+        banner.appendChild($('div', 'pass-banner-text', state.streak >= 3 ? `丝滑 ${state.streak} 连过！` : '核验通过！'));
+        cardEl.appendChild(banner);
+      }
+    } else {
+      state.streak = 0;
+    }
+    updateHeader();
 
     window.__mvpMetrics = {
+      difficulty: state.difficulty,
       totalErrors: state.totalErrors,
+      maxStreak: state.maxStreak,
       totalTimeMs: Date.now() - state.startTime,
       levels: state.metrics
     };
 
     setTimeout(() => {
+      transitioning = false;
       state.idx += 1;
       render();
-    }, isSkip ? 150 : 520);
+    }, isSkip ? 160 : 580);
   }
 
   // ================= 10 个本土化 MVP 关卡 =================
@@ -338,10 +384,15 @@
             fb.style.transform = `translate(${dx}px, ${dy}px)`;
           });
         }
+        const oldToast = stage.querySelector('.fake-download-toast');
+        if (oldToast) oldToast.remove();
+        const toast = $('div', 'fake-download-toast', '⬇️ 正在后台静默下载「一刀999」… 进度 99%（骗你的）');
+        stage.appendChild(toast);
+        setTimeout(() => toast.remove(), 1400);
         const msgs = [
-          '上当了！这是假关闭按钮，正在为你下载 3 个垃圾软件（才怪）',
-          '又中招了！广告商最喜欢你这种老实人',
-          '别点大叉号！真正的关闭从来都不长这样'
+          '上当了！这是假关闭按钮，广告商最喜欢你这种老实人',
+          '又点大叉号！真正的关闭从来都不长这样',
+          '再点就要跳转到砍一刀页面了，仔细看角落！'
         ];
         rescue.recordError(msgs[i % msgs.length]);
       };
@@ -375,8 +426,12 @@
     trackBox.appendChild(piece);
     box.appendChild(trackBox);
 
-    const rail = $('div', 'slider-rail', '向右拖动滑块完成抢票');
+    const rail = $('div', 'slider-rail');
+    const fill = $('div', 'slider-fill');
+    const railLabel = $('span', '', '按住滑块向右拖动完成抢票');
     const thumb = $('div', 'slider-thumb', '>>');
+    rail.appendChild(fill);
+    rail.appendChild(railLabel);
     rail.appendChild(thumb);
     box.appendChild(rail);
 
@@ -385,16 +440,28 @@
     const rescue = attachRescue(
       box,
       isHard()
-        ? '地狱模式检票口会左右连躲两次，别松手跟紧对齐再放开，且速度别太快。'
-        : '快接近虚线框时它会偷偷往右躲一次，别松手继续跟过去对齐再松开，且别滑太猛。'
+        ? '地狱模式检票口会左右连躲两次，别松手跟紧对齐变绿再放开，且速度别太快。'
+        : '快接近虚线框时它会偷偷往右躲一次，别松手继续跟过去对齐变绿再松开。'
     );
 
     let dragging = false;
-    let startClientX = 0;
     let startTime = 0;
     let dodgeCount = 0;
+    let wasAligned = false;
     const maxDodges = isHard() ? 2 : 1;
+    const tolerance = isHard() ? 10 : 15;
     let currentX = 3;
+
+    function resetSlider() {
+      currentX = 3;
+      thumb.style.left = '3px';
+      fill.style.width = '0px';
+      piece.style.left = '10px';
+      target.classList.remove('aligned');
+      wasAligned = false;
+      dodgeCount = 0;
+      layoutInit();
+    }
 
     function layoutInit() {
       const maxW = trackBox.clientWidth || 300;
@@ -404,40 +471,51 @@
     }
     requestAnimationFrame(layoutInit);
 
-    const onDown = (e) => {
-      dragging = true;
-      startClientX = e.clientX;
-      startTime = Date.now();
-      thumb.setPointerCapture(e.pointerId);
-      sfx.click();
-    };
-
-    const onMove = (e) => {
-      if (!dragging) return;
-      const maxRail = rail.clientWidth - thumb.clientWidth - 4;
-      const dx = e.clientX - startClientX;
-      currentX = Math.max(3, Math.min(maxRail, 3 + dx));
+    function updatePosByClientX(clientX) {
+      const rect = rail.getBoundingClientRect();
+      const maxRail = Math.max(1, rail.clientWidth - thumb.clientWidth - 4);
+      const rel = clientX - rect.left - thumb.clientWidth / 2;
+      currentX = Math.max(3, Math.min(maxRail, rel));
       thumb.style.left = `${currentX}px`;
+      fill.style.width = `${currentX + thumb.clientWidth / 2}px`;
 
-      const ratio = currentX / Math.max(1, maxRail);
+      const ratio = (currentX - 3) / Math.max(1, maxRail - 3);
       const maxPiece = trackBox.clientWidth - piece.clientWidth - 10;
       const px = 10 + ratio * (maxPiece - 10);
       piece.style.left = `${px}px`;
 
-      // 快对齐时偷偷躲避（普通 1 次，地狱 2 次）
       if (dodgeCount < maxDodges && Math.abs(px - targetX) < 24) {
         dodgeCount += 1;
+        sfx.dodge();
         if (dodgeCount === 1) {
           targetX = Math.min(trackBox.clientWidth - target.clientWidth - 8, targetX + 42);
           st.className = 'status-line';
           st.textContent = '👀 检票口突然往右挪了一步，追上去！';
         } else {
-          targetX = Math.max(60, targetX - 58);
+          targetX = Math.max(58, targetX - 58);
           st.className = 'status-line err';
           st.textContent = '😈 地狱二连闪！检票口又往左溜了，拉回来！';
         }
         target.style.left = `${targetX}px`;
       }
+
+      const aligned = Math.abs(px - targetX) <= tolerance;
+      target.classList.toggle('aligned', aligned);
+      if (aligned && !wasAligned) sfx.align();
+      wasAligned = aligned;
+    }
+
+    const onDown = (e) => {
+      dragging = true;
+      startTime = Date.now();
+      rail.setPointerCapture(e.pointerId);
+      sfx.click();
+      updatePosByClientX(e.clientX);
+    };
+
+    const onMove = (e) => {
+      if (!dragging) return;
+      updatePosByClientX(e.clientX);
     };
 
     const onUp = () => {
@@ -446,36 +524,27 @@
       const elapsed = Date.now() - startTime;
       const px = parseFloat(piece.style.left) || 10;
       const diff = Math.abs(px - targetX);
-      const tolerance = isHard() ? 10 : 14;
-      const minMs = isHard() ? 520 : 380;
+      const minMs = isHard() ? 520 : 360;
 
       if (diff <= tolerance) {
         if (elapsed < minMs) {
           rescue.recordError(`手速 ${elapsed}ms？快得像抢票外挂，慢一点再试！`);
-          currentX = 3;
-          thumb.style.left = '3px';
-          piece.style.left = '10px';
-          dodgeCount = 0;
-          layoutInit();
+          resetSlider();
         } else {
           st.className = 'status-line ok';
           st.textContent = '抢票成功！手速刚柔并济。';
           passLevel();
         }
       } else {
-        rescue.recordError('没对齐检票口，差一点就抢到了！');
-        currentX = 3;
-        thumb.style.left = '3px';
-        piece.style.left = '10px';
-        dodgeCount = 0;
-        layoutInit();
+        rescue.recordError('没对齐检票口，框变绿时再松手！');
+        resetSlider();
       }
     };
 
-    thumb.addEventListener('pointerdown', onDown);
-    thumb.addEventListener('pointermove', onMove);
-    thumb.addEventListener('pointerup', onUp);
-    thumb.addEventListener('pointercancel', onUp);
+    rail.addEventListener('pointerdown', onDown);
+    rail.addEventListener('pointermove', onMove);
+    rail.addEventListener('pointerup', onUp);
+    rail.addEventListener('pointercancel', onUp);
   }
 
   // 4. 人类手抖画圆判定
@@ -499,24 +568,33 @@
 
     let points = [];
     let drawing = false;
+    let cssW = 300;
+    const cssH = 260;
     const ctx = canvas.getContext('2d');
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
-      canvas.width = Math.max(280, Math.round(rect.width));
-      canvas.height = 260;
+      cssW = Math.max(280, Math.round(rect.width));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawGuide();
     }
 
     function drawGuide() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, cssW, cssH);
       ctx.save();
       ctx.strokeStyle = '#e5e7eb';
       ctx.setLineDash([6, 6]);
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(canvas.width / 2, canvas.height / 2, 72, 0, Math.PI * 2);
+      ctx.arc(cssW / 2, cssH / 2, 74, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '13px -apple-system, PingFang SC, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('沿着虚线一笔画圆（带点手抖）', cssW / 2, cssH / 2 + 5);
       ctx.restore();
     }
 
@@ -533,7 +611,7 @@
       canvas.setPointerCapture(e.pointerId);
       drawGuide();
       ctx.strokeStyle = '#1a73e8';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -548,7 +626,14 @@
       ctx.stroke();
     });
 
-    const endDraw = () => { drawing = false; };
+    const endDraw = () => {
+      if (!drawing) return;
+      drawing = false;
+      if (points.length >= 18) {
+        st.className = 'status-line';
+        st.textContent = '画完了！点击“提交画作”测测像不像人类';
+      }
+    };
     canvas.addEventListener('pointerup', endDraw);
     canvas.addEventListener('pointercancel', endDraw);
 
@@ -643,21 +728,24 @@
       q.options.forEach((opt, i) => {
         const btn = $('button', 'option-btn', opt);
         btn.onclick = () => {
+          if (btn.disabled) return;
           if (i === q.correct) {
             btn.classList.add('right');
-            sfx.ok();
+            list.querySelectorAll('button').forEach((b) => { b.disabled = true; });
             qIdx += 1;
             if (qIdx >= questions.length) {
               st.className = 'status-line ok';
               st.textContent = '完全读懂了微信潜台词，老打工人认证！';
               passLevel();
             } else {
+              sfx.ok(1);
               st.className = 'status-line ok';
               st.textContent = '答对了，看下一条消息…';
               setTimeout(renderQ, 420);
             }
           } else {
             btn.classList.add('wrong');
+            btn.disabled = true;
             rescue.recordError(q.err);
           }
         };
@@ -687,13 +775,16 @@
     items.forEach((it) => {
       const btn = $('button', 'option-btn', it.label);
       btn.onclick = () => {
+        if (btn.disabled) return;
         if (it.right) {
           btn.classList.add('right');
+          list.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           st.className = 'status-line ok';
           st.textContent = '凑单大师！301 减 50 实付 251，比 248 还少花 3 块（？）。';
           passLevel();
         } else {
           btn.classList.add('wrong');
+          btn.disabled = true;
           rescue.recordError(it.err);
         }
       };
@@ -736,13 +827,16 @@
     items.forEach((it) => {
       const btn = $('button', 'option-btn', it.label);
       btn.onclick = () => {
+        if (btn.disabled) return;
         if (it.right) {
           btn.classList.add('right');
+          list.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           st.className = 'status-line ok';
           st.textContent = '确实，只有真人类会一边喊辣一边点冰水。';
           passLevel();
         } else {
           btn.classList.add('wrong');
+          btn.disabled = true;
           rescue.recordError(it.err);
         }
       };
@@ -758,6 +852,11 @@
     const timerText = $('div', 'captcha-instruction', `剩余忍耐时间：${totalSec} 秒`);
     timerText.style.textAlign = 'center';
     box.appendChild(timerText);
+
+    const barTrack = $('div', 'countdown-bar-track');
+    const barFill = $('div', 'countdown-bar-fill');
+    barTrack.appendChild(barFill);
+    box.appendChild(barTrack);
 
     const btn = $('button', 'tempt-btn', '点我直接跳过全关！');
     box.appendChild(btn);
@@ -777,7 +876,9 @@
     let left = totalSec;
     const iv = setInterval(() => {
       left -= 1;
+      barFill.style.width = `${Math.max(0, Math.round((left / totalSec) * 100))}%`;
       if (left > 0) {
+        sfx.tick();
         timerText.textContent = `剩余忍耐时间：${left} 秒`;
         btn.textContent = baits[(totalSec - left) % baits.length];
       } else {
@@ -795,6 +896,7 @@
 
     btn.onclick = () => {
       left = totalSec;
+      barFill.style.width = '100%';
       timerText.textContent = `剩余忍耐时间：${totalSec} 秒（已重置）`;
       btn.textContent = baits[0];
       rescue.recordError(`叫你别点你还真点！倒计时重新归 ${totalSec} 秒！`);
@@ -1204,15 +1306,36 @@
   }
 
   function resetGame() {
+    transitioning = false;
     state.idx = 0;
     state.totalErrors = 0;
+    state.streak = 0;
+    state.maxStreak = 0;
     state.startTime = Date.now();
     state.metrics = [];
     render();
   }
 
+  let resetConfirmTimer = null;
+  let resetArmed = false;
   resetBtn.onclick = () => {
     sfx.click();
+    if (state.idx > 0 && state.idx < levels.length && !resetArmed) {
+      resetArmed = true;
+      resetBtn.textContent = '再点一次重开';
+      resetBtn.classList.add('confirm-danger');
+      clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = setTimeout(() => {
+        resetArmed = false;
+        resetBtn.textContent = '重开测试';
+        resetBtn.classList.remove('confirm-danger');
+      }, 3000);
+      return;
+    }
+    resetArmed = false;
+    clearTimeout(resetConfirmTimer);
+    resetBtn.textContent = '重开测试';
+    resetBtn.classList.remove('confirm-danger');
     resetGame();
   };
 
