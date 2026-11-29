@@ -180,7 +180,10 @@
     const text = $('span', 'rescue-text', '卡住了？看看真人类提示');
     const actions = $('div', 'rescue-actions');
     const hintBtn = $('button', 'rescue-btn', '摇个提示');
-    const skipBtn = $('button', 'rescue-btn skip', '跳过(广告位)');
+    // 预留未来微信小游戏激励视频广告位（data-slot="rewarded-ad"），对玩家保持自然文案
+    const skipBtn = $('button', 'rescue-btn skip', '跳过本关');
+    skipBtn.dataset.slot = 'rewarded-ad';
+    skipBtn.setAttribute('aria-label', '跳过本关');
     actions.appendChild(hintBtn);
     actions.appendChild(skipBtn);
     bar.appendChild(text);
@@ -1349,29 +1352,28 @@
       ctx.font = '24px -apple-system, PingFang SC, sans-serif';
       wrapText(ctx, roast, 68, 982, 584, 36);
 
-      // 底部装饰条码与引导（无诱导强制分享）
+      // 底部真实可扫 QR 与引导（无诱导强制分享）
+      const shareUrl = location.href;
       ctx.strokeStyle = hard ? '#334155' : '#e2e8f0';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(68, 1074);
-      ctx.lineTo(652, 1074);
+      ctx.moveTo(68, 1044);
+      ctx.lineTo(652, 1044);
       ctx.stroke();
 
-      ctx.fillStyle = hard ? '#e2e8f0' : '#334155';
+      ctx.fillStyle = hard ? '#e2e8f0' : '#0f172a';
       ctx.font = 'bold 23px -apple-system, PingFang SC, sans-serif';
-      ctx.fillText('群里谁含人量比我高？长按保存晒战绩', 68, 1126);
+      ctx.fillText('微信扫码 / 长按识别，测测你的含人量', 68, 1096);
+      ctx.fillStyle = hard ? '#94a3b8' : '#64748b';
+      ctx.font = '18px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(hard ? '《我不是人机》地狱黑金认证 · 纯娱乐自测' : '《我不是人机》10 关含人量测试', 68, 1132);
+      const displayUrl = shareUrl.length > 36 ? `${shareUrl.slice(0, 35)}…` : shareUrl;
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '19px -apple-system, PingFang SC, sans-serif';
-      ctx.fillText(hard ? '《我不是人机》地狱黑金认证 · 纯娱乐自测' : '《我不是人机》10 关含人量测试', 68, 1164);
+      ctx.font = '15px monospace';
+      ctx.fillText(displayUrl, 68, 1166);
 
-      // 本地绘制装饰条码
-      const bx0 = 540;
-      const by0 = 1098;
-      ctx.fillStyle = hard ? '#475569' : '#94a3b8';
-      for (let k = 0; k < 22; k += 1) {
-        const w = (k % 3 === 0) ? 4 : 2;
-        ctx.fillRect(bx0 + k * 5, by0, w, 66);
-      }
+      // 纯本地生成真实可扫描 QR 码（白底静区，方便微信长按识别）
+      drawQrToCanvas(ctx, shareUrl, 516, 1058, 134);
 
       lastDataUrl = canvas.toDataURL('image/png');
       img.src = lastDataUrl;
@@ -1390,21 +1392,22 @@
     nickApplyBtn.onclick = applyNick;
     nickInput.onkeydown = (e) => { if (e.key === 'Enter') applyNick(); };
 
-    box.appendChild($('p', 'poster-tip', '👆 长按上方证书图片即可保存发微信群 / 朋友圈'));
+    box.appendChild($('p', 'poster-tip', '👆 长按上方证书图片即可保存发群，朋友扫码就能直接测'));
 
-    // 3 种群聊风格文案切换
+    // 3 种群聊风格文案切换（自动附带当前游戏链接）
+    const shareUrl = location.href;
     const copyTemplates = [
       {
         name: '挑衅群友',
-        text: () => `我在《我不是人机》${hard ? '【地狱模式】' : ''}测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨卡在「${hardest.title}」！群里谁敢来比一下含人量？`
+        text: () => `我在《我不是人机》${hard ? '【地狱模式】' : ''}测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨卡在「${hardest.title}」！群里谁敢来比一下含人量？\n${shareUrl}`
       },
       {
         name: '凡尔赛炫耀',
-        text: () => `随手测了下《我不是人机》${hard ? '地狱黑金版' : ''}，居然拿了 ${humanPct}% 含人量，认证为「${rank} · ${state.soulTag}」，就这？你们应该也能轻松过吧😏`
+        text: () => `随手测了下《我不是人机》${hard ? '地狱黑金版' : ''}，居然拿了 ${humanPct}% 含人量，认证为「${rank} · ${state.soulTag}」，就这？你们应该也能轻松过吧😏\n${shareUrl}`
       },
       {
         name: '甩锅吐槽',
-        text: () => `救命！这破测试《我不是人机》差点把我测成脚本，我在「${hardest.title}」翻车 ${hardest.errors} 次，最终含人量 ${humanPct}%，你们帮我看看这题是不是有病😂`
+        text: () => `救命！这破测试《我不是人机》差点把我测成脚本，我在「${hardest.title}」翻车 ${hardest.errors} 次，最终含人量 ${humanPct}%，你们帮我看看这题是不是有病😂\n${shareUrl}`
       }
     ];
 
@@ -1479,6 +1482,289 @@
       state.difficulty = hard ? 'normal' : 'hard';
       resetGame();
     };
+  }
+
+  // ================= 纯本地零依赖 QR 码生成器（ISO/IEC 18004 Byte 模式, ECC L, V1-V10） =================
+  const QR_SPEC = [
+    null,
+    { data: 19, ecc: 7, blocks: [[1, 19]], align: [] },
+    { data: 34, ecc: 10, blocks: [[1, 34]], align: [6, 18] },
+    { data: 55, ecc: 15, blocks: [[1, 55]], align: [6, 22] },
+    { data: 80, ecc: 20, blocks: [[1, 80]], align: [6, 26] },
+    { data: 108, ecc: 26, blocks: [[1, 108]], align: [6, 30] },
+    { data: 136, ecc: 18, blocks: [[2, 68]], align: [6, 34] },
+    { data: 156, ecc: 20, blocks: [[2, 78]], align: [6, 22, 38], vbits: 0x07C94 },
+    { data: 194, ecc: 24, blocks: [[2, 97]], align: [6, 24, 42], vbits: 0x085BC },
+    { data: 232, ecc: 30, blocks: [[2, 116]], align: [6, 26, 46], vbits: 0x09A99 },
+    { data: 274, ecc: 18, blocks: [[2, 68], [2, 69]], align: [6, 28, 50], vbits: 0x0A4D3 }
+  ];
+  const QR_FMT_L = [0x77C4, 0x72F3, 0x7DAA, 0x789D, 0x662F, 0x6318, 0x6C41, 0x6976];
+
+  const GF_EXP = new Uint8Array(512);
+  const GF_LOG = new Uint8Array(256);
+  (() => {
+    let x = 1;
+    for (let i = 0; i < 255; i += 1) {
+      GF_EXP[i] = x;
+      GF_LOG[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11D;
+    }
+    for (let i = 255; i < 512; i += 1) GF_EXP[i] = GF_EXP[i - 255];
+  })();
+
+  function gfMul(a, b) {
+    return (a === 0 || b === 0) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+  }
+
+  function rsGenerator(deg) {
+    let poly = [1];
+    for (let i = 0; i < deg; i += 1) {
+      const next = new Array(poly.length + 1).fill(0);
+      const factor = GF_EXP[i];
+      for (let j = 0; j < poly.length; j += 1) {
+        next[j] ^= poly[j];
+        next[j + 1] ^= gfMul(poly[j], factor);
+      }
+      poly = next;
+    }
+    return poly;
+  }
+
+  function rsRemainder(data, eccLen) {
+    const gen = rsGenerator(eccLen);
+    const buf = data.concat(new Array(eccLen).fill(0));
+    for (let i = 0; i < data.length; i += 1) {
+      const coef = buf[i];
+      if (coef !== 0) {
+        for (let j = 1; j < gen.length; j += 1) {
+          buf[i + j] ^= gfMul(gen[j], coef);
+        }
+      }
+    }
+    return buf.slice(data.length);
+  }
+
+  function utf8Bytes(str) {
+    if (typeof TextEncoder !== 'undefined') return Array.from(new TextEncoder().encode(str));
+    const out = [];
+    for (let i = 0; i < str.length; i += 1) out.push(str.charCodeAt(i) & 0xFF);
+    return out;
+  }
+
+  function makeQrMatrix(text) {
+    const bytes = utf8Bytes(text);
+    let ver = 1;
+    for (; ver <= 10; ver += 1) {
+      const cap = QR_SPEC[ver].data - (ver >= 10 ? 3 : 2);
+      if (bytes.length <= cap) break;
+    }
+    if (ver > 10) return null;
+    const spec = QR_SPEC[ver];
+    const size = ver * 4 + 17;
+
+    // 构造位流（Byte 模式 0100）
+    const bits = [];
+    const pushBits = (val, len) => {
+      for (let i = len - 1; i >= 0; i -= 1) bits.push((val >> i) & 1);
+    };
+    pushBits(0b0100, 4);
+    pushBits(bytes.length, ver >= 10 ? 16 : 8);
+    bytes.forEach((b) => pushBits(b, 8));
+    const maxBits = spec.data * 8;
+    for (let i = 0; i < 4 && bits.length < maxBits; i += 1) bits.push(0);
+    while (bits.length % 8 !== 0) bits.push(0);
+    const codewords = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let byte = 0;
+      for (let j = 0; j < 8; j += 1) byte = (byte << 1) | bits[i + j];
+      codewords.push(byte);
+    }
+    let padIdx = 0;
+    while (codewords.length < spec.data) {
+      codewords.push(padIdx % 2 === 0 ? 0xEC : 0x11);
+      padIdx += 1;
+    }
+
+    // 分块生成 RS 纠错码并交织
+    const dataBlocks = [];
+    const eccBlocks = [];
+    let offset = 0;
+    spec.blocks.forEach(([cnt, len]) => {
+      for (let b = 0; b < cnt; b += 1) {
+        const slice = codewords.slice(offset, offset + len);
+        offset += len;
+        dataBlocks.push(slice);
+        eccBlocks.push(rsRemainder(slice, spec.ecc));
+      }
+    });
+    const interleaved = [];
+    const maxDataLen = Math.max(...dataBlocks.map((b) => b.length));
+    for (let i = 0; i < maxDataLen; i += 1) {
+      dataBlocks.forEach((b) => { if (i < b.length) interleaved.push(b[i]); });
+    }
+    for (let i = 0; i < spec.ecc; i += 1) {
+      eccBlocks.forEach((b) => interleaved.push(b[i]));
+    }
+
+    // 初始化矩阵与功能区标记
+    const mat = Array.from({ length: size }, () => new Uint8Array(size));
+    const isFunc = Array.from({ length: size }, () => new Uint8Array(size));
+    const setFunc = (r, c, v) => {
+      if (r >= 0 && r < size && c >= 0 && c < size) {
+        mat[r][c] = v ? 1 : 0;
+        isFunc[r][c] = 1;
+      }
+    };
+
+    // 定位图形 + 分隔符
+    const drawFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr += 1) {
+        for (let dc = -1; dc <= 7; dc += 1) {
+          const r = r0 + dr;
+          const c = c0 + dc;
+          if (r < 0 || r >= size || c < 0 || c >= size) continue;
+          const inBox = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+          const dark = inBox && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+          setFunc(r, c, dark ? 1 : 0);
+        }
+      }
+    };
+    drawFinder(0, 0);
+    drawFinder(0, size - 7);
+    drawFinder(size - 7, 0);
+
+    // 时序图形
+    for (let i = 8; i < size - 8; i += 1) {
+      setFunc(6, i, i % 2 === 0 ? 1 : 0);
+      setFunc(i, 6, i % 2 === 0 ? 1 : 0);
+    }
+
+    // 对齐图形
+    spec.align.forEach((ar) => {
+      spec.align.forEach((ac) => {
+        if (isFunc[ar][ac]) return;
+        for (let dr = -2; dr <= 2; dr += 1) {
+          for (let dc = -2; dc <= 2; dc += 1) {
+            const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+            setFunc(ar + dr, ac + dc, dark ? 1 : 0);
+          }
+        }
+      });
+    });
+
+    // 暗模块与格式/版本保留区
+    setFunc(size - 8, 8, 1);
+    for (let i = 0; i <= 8; i += 1) {
+      if (!isFunc[8][i]) setFunc(8, i, 0);
+      if (!isFunc[i][8]) setFunc(i, 8, 0);
+    }
+    for (let i = size - 8; i < size; i += 1) {
+      if (!isFunc[8][i]) setFunc(8, i, 0);
+      if (!isFunc[i][8]) setFunc(i, 8, 0);
+    }
+    if (spec.vbits) {
+      for (let i = 0; i < 18; i += 1) {
+        const bit = (spec.vbits >> i) & 1;
+        const r = Math.floor(i / 3);
+        const c = size - 11 + (i % 3);
+        setFunc(r, c, bit);
+        setFunc(c, r, bit);
+      }
+    }
+
+    // 按蛇形顺序填入数据位
+    let bitIdx = 0;
+    const totalBits = interleaved.length * 8;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      const upward = (((right + 1) >> 1) & 1) === 0;
+      for (let step = 0; step < size; step += 1) {
+        const r = upward ? (size - 1 - step) : step;
+        for (let j = 0; j < 2; j += 1) {
+          const c = right - j;
+          if (isFunc[r][c]) continue;
+          let dark = 0;
+          if (bitIdx < totalBits) {
+            dark = (interleaved[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+            bitIdx += 1;
+          }
+          mat[r][c] = dark;
+        }
+      }
+    }
+
+    // 评估 8 种掩码，选取罚分最低者
+    const maskFn = [
+      (r, c) => (r + c) % 2 === 0,
+      (r) => r % 2 === 0,
+      (_, c) => c % 3 === 0,
+      (r, c) => (r + c) % 3 === 0,
+      (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+      (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0,
+      (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0,
+      (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0
+    ];
+
+    let bestMask = 0;
+    let bestPenalty = Infinity;
+    let bestMat = null;
+    for (let m = 0; m < 8; m += 1) {
+      const cand = mat.map((row, r) => row.map((v, c) => (isFunc[r][c] ? v : (v ^ (maskFn[m](r, c) ? 1 : 0)))));
+      // 写入格式信息位
+      const fmt = QR_FMT_L[m];
+      for (let i = 0; i <= 5; i += 1) cand[8][i] = (fmt >> (14 - i)) & 1;
+      cand[8][7] = (fmt >> 8) & 1;
+      cand[8][8] = (fmt >> 7) & 1;
+      cand[7][8] = (fmt >> 6) & 1;
+      for (let i = 9; i <= 14; i += 1) cand[14 - i][8] = (fmt >> (14 - i)) & 1;
+      for (let i = 0; i <= 7; i += 1) cand[8][size - 1 - i] = (fmt >> i) & 1;
+      for (let i = 0; i <= 6; i += 1) cand[size - 1 - i][8] = (fmt >> (14 - i)) & 1;
+      cand[size - 8][8] = 1;
+
+      let penalty = 0;
+      let darkCnt = 0;
+      for (let r = 0; r < size; r += 1) {
+        let runR = 1;
+        let runC = 1;
+        for (let c = 0; c < size; c += 1) {
+          if (cand[r][c]) darkCnt += 1;
+          if (c > 0) {
+            if (cand[r][c] === cand[r][c - 1]) { runR += 1; if (runR === 5) penalty += 3; else if (runR > 5) penalty += 1; } else runR = 1;
+            if (cand[c][r] === cand[c - 1][r]) { runC += 1; if (runC === 5) penalty += 3; else if (runC > 5) penalty += 1; } else runC = 1;
+          }
+          if (r > 0 && c > 0 && cand[r][c] === cand[r - 1][c] && cand[r][c] === cand[r][c - 1] && cand[r][c] === cand[r - 1][c - 1]) penalty += 3;
+        }
+      }
+      const ratioDiff = Math.abs((darkCnt * 100) / (size * size) - 50);
+      penalty += Math.floor(ratioDiff / 5) * 10;
+      if (penalty < bestPenalty) {
+        bestPenalty = penalty;
+        bestMask = m;
+        bestMat = cand;
+      }
+    }
+    return bestMat;
+  }
+
+  function drawQrToCanvas(ctx, text, x, y, boxSize) {
+    const mat = makeQrMatrix(text);
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, x, y, boxSize, boxSize, 10);
+    ctx.fill();
+    if (!mat) return;
+    const n = mat.length;
+    const quiet = 3;
+    const cell = Math.floor(boxSize / (n + quiet * 2));
+    const drawW = cell * n;
+    const ox = x + Math.floor((boxSize - drawW) / 2);
+    const oy = y + Math.floor((boxSize - drawW) / 2);
+    ctx.fillStyle = '#0f172a';
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        if (mat[r][c]) ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+      }
+    }
   }
 
   function roundRect(ctx, x, y, w, h, r) {

@@ -10,6 +10,7 @@ html, body {
   color: #1a1d21;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
   overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 button, input {
@@ -137,7 +138,8 @@ button {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
+  padding-top: 4px;
   touch-action: manipulation;
 }
 
@@ -982,6 +984,9 @@ body.mode-hard [role="button"]:focus-visible {
 @media (min-width: 768px) {
   .page-container {
     padding: 28px 18px 32px;
+  }
+  .captcha-container {
+    padding-top: 16px;
   }
   .captcha-card {
     padding: 20px;
