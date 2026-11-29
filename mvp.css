@@ -862,6 +862,156 @@ button {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.captcha-card {
+  animation: cardIn 0.22s ease;
+}
+
 .shake {
   animation: shake 0.2s 2;
+}
+
+/* 本地历史最佳战绩条 */
+.record-bar {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: #475569;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.record-pill {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.record-pill.gold {
+  color: #b45309;
+}
+
+.new-record-badge {
+  display: block;
+  width: fit-content;
+  margin: 0 auto 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+/* 地狱模式全流程黑金视觉增强 */
+body.mode-hard {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+body.mode-hard .hero-hook {
+  color: #94a3b8;
+}
+
+body.mode-hard .progress-wrap {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+body.mode-hard .progress-meta {
+  color: #cbd5e1;
+}
+
+body.mode-hard .progress-track {
+  background: #0f172a;
+}
+
+body.mode-hard .progress-fill {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+body.mode-hard .captcha-card {
+  border-color: #334155;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  color: #1a1d21;
+}
+
+body.mode-hard .captcha-head {
+  background: linear-gradient(135deg, #0f172a, #1e293b);
+  border-bottom: 2px solid #d97706;
+}
+
+body.mode-hard .captcha-head-sub {
+  color: #fbbf24;
+}
+
+body.mode-hard .footer-btn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+body.mode-hard .footer-btn.muted {
+  color: #94a3b8;
+}
+
+/* 键盘无障碍焦点环 */
+button:focus-visible,
+input:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2.5px solid #1a73e8;
+  outline-offset: 2px;
+}
+
+body.mode-hard button:focus-visible,
+body.mode-hard input:focus-visible,
+body.mode-hard [role="button"]:focus-visible {
+  outline-color: #fbbf24;
+}
+
+/* 桌面宽屏与小屏手机响应式优化 */
+@media (min-width: 768px) {
+  .page-container {
+    padding: 28px 18px 32px;
+  }
+  .captcha-card {
+    padding: 20px;
+    border-radius: 14px;
+  }
+  .captcha-head {
+    margin: -20px -20px 16px;
+    padding: 16px 20px;
+  }
+}
+
+@media (max-height: 680px) {
+  .page-container {
+    padding: 10px 12px 14px;
+  }
+  .site-header {
+    margin-bottom: 10px;
+  }
+  .ad-stage {
+    height: 235px;
+  }
+  .draw-canvas {
+    height: 225px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -114,8 +114,31 @@
     return state.metrics[idx];
   }
 
+  const RECORDS_KEY = 'not-a-robot-records-v1';
+  const shuffle = (arr) => arr.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+
+  function loadRecords() {
+    try {
+      return JSON.parse(localStorage.getItem(RECORDS_KEY) || '{}') || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveRecord(mode, pct, sec) {
+    const rec = loadRecords();
+    const prev = rec[mode];
+    const isNewBest = !prev || pct > prev.pct || (pct === prev.pct && sec < prev.sec);
+    if (isNewBest) {
+      rec[mode] = { pct, sec, at: Date.now() };
+      try { localStorage.setItem(RECORDS_KEY, JSON.stringify(rec)); } catch (_) {}
+    }
+    return isNewBest;
+  }
+
   function updateHeader() {
     const total = levels.length;
+    document.body.classList.toggle('mode-hard', isHard());
     if (brandTag) {
       brandTag.textContent = isHard() ? '地狱模式' : '含人量核验';
       brandTag.classList.toggle('hard', isHard());
@@ -271,6 +294,9 @@
     box.appendChild(diffNote);
 
     const cardEl = $('div', 'checkbox-box-card');
+    cardEl.setAttribute('role', 'button');
+    cardEl.setAttribute('tabindex', '0');
+    cardEl.setAttribute('aria-label', '我不是人机验证复选框');
     const left = $('div', 'checkbox-left');
     const sq = $('div', 'checkbox-square');
     const label = $('span', 'checkbox-label', '我不是人机');
@@ -285,6 +311,16 @@
 
     const st = $('div', 'status-line');
     box.appendChild(st);
+
+    const rec = loadRecords();
+    if (rec.normal || rec.hard) {
+      const recBar = $('div', 'record-bar');
+      const nTxt = rec.normal ? `普通最佳 ${rec.normal.pct}%` : '普通未通关';
+      const hTxt = rec.hard ? `🏆 黑金最佳 ${rec.hard.pct}%` : '地狱未解锁';
+      recBar.innerHTML = `<span>本地历史战绩</span><span><span class="record-pill">${nTxt}</span> · <span class="record-pill gold">${hTxt}</span></span>`;
+      box.appendChild(recBar);
+    }
+
     const rescue = attachRescue(box, '按系统要求连点确认即可，地狱模式要多点一次。');
 
     let step = 0;
@@ -293,6 +329,8 @@
       const hard = isHard();
       normalBtn.classList.toggle('active', !hard);
       hardBtn.classList.toggle('active', hard);
+      normalBtn.setAttribute('aria-pressed', String(!hard));
+      hardBtn.setAttribute('aria-pressed', String(hard));
       diffNote.classList.toggle('hard', hard);
       diffNote.textContent = hard
         ? '地狱模式：滑块二连躲、画圆严判、忍耐 8 秒、假按钮会漂移，通关解锁黑金限定证书！'
@@ -300,6 +338,13 @@
       updateHeader();
     }
     syncDiffUI();
+
+    cardEl.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        cardEl.click();
+      }
+    };
 
     normalBtn.onclick = () => {
       if (step > 0) return;
@@ -470,6 +515,9 @@
       piece.style.left = '10px';
     }
     requestAnimationFrame(layoutInit);
+    const onResize = () => { if (!dragging) layoutInit(); };
+    window.addEventListener('resize', onResize);
+    activeCleanup = () => window.removeEventListener('resize', onResize);
 
     function updatePosByClientX(clientX) {
       const rect = rail.getBoundingClientRect();
@@ -599,6 +647,9 @@
     }
 
     requestAnimationFrame(resize);
+    const onResize = () => { if (!drawing) resize(); };
+    window.addEventListener('resize', onResize);
+    activeCleanup = () => window.removeEventListener('resize', onResize);
 
     function getPos(e) {
       const r = canvas.getBoundingClientRect();
@@ -772,12 +823,12 @@
   function levelDiscountMath(box) {
     box.appendChild($('p', 'captcha-sub', '规则：商品满 300 元减 50 元。你购物车已有 248 元，选哪件凑单最省钱且刚好够满减？'));
 
-    const items = [
-      { label: 'A. 凑单纸巾（49 元）→ 297 元', right: false, err: '297 差 3 块钱满减！纯亏 50 元券。' },
-      { label: 'B. 凑单垃圾袋（53 元）→ 301 元', right: true },
-      { label: 'C. 凑单蓝牙耳机（199 元）→ 447 元', right: false, err: '为了省 50 多花 199，消费主义陷阱中招！' },
-      { label: 'D. 算了不买了直接关掉 App', right: false, err: '虽然很省钱，但这关系统不给过！' }
-    ];
+    const items = shuffle([
+      { label: '凑单纸巾（49 元）→ 合计 297 元', right: false, err: '297 差 3 块钱满减！纯亏 50 元券。' },
+      { label: '凑单垃圾袋（53 元）→ 合计 301 元', right: true },
+      { label: '凑单蓝牙耳机（199 元）→ 合计 447 元', right: false, err: '为了省 50 多花 199，消费主义陷阱中招！' },
+      { label: '算了不买了，直接关掉购物 App', right: false, err: '虽然很省钱，但这关系统不给过！' }
+    ]);
 
     const list = $('div', 'option-list');
     box.appendChild(list);
@@ -809,7 +860,7 @@
   function levelSpotHumanText(box) {
     box.appendChild($('p', 'captcha-sub', '下面 4 句话里有 3 句是 AI 写的，请找出唯一一句“活人”说的话：'));
 
-    const items = [
+    const items = shuffle([
       {
         label: '“首先，我们需要对齐颗粒度，赋能业务闭环；其次，打造差异化抓手；综上所述，未来可期。”',
         right: false,
@@ -829,7 +880,7 @@
         right: false,
         err: '标准 AI 结尾升华模板，不是人类日常讲话。'
       }
-    ];
+    ]);
 
     const list = $('div', 'option-list');
     box.appendChild(list);
@@ -1141,10 +1192,16 @@
     let savedNick = '';
     try { savedNick = localStorage.getItem('not-a-robot-nick') || ''; } catch (_) {}
 
+    const isNewBest = saveRecord(hard ? 'hard' : 'normal', humanPct, totalTimeSec);
+    if (isNewBest) {
+      box.appendChild($('div', 'new-record-badge', hard ? '🏆 刷新地狱模式最高含人量纪录！' : '🎉 刷新个人最高含人量纪录！'));
+    }
+
     const nickRow = $('div', 'cert-nick-row');
     const nickInput = $('input', 'cert-nick-input');
     nickInput.type = 'text';
     nickInput.maxLength = 12;
+    nickInput.setAttribute('aria-label', '群昵称');
     nickInput.placeholder = '输入群昵称印上证书（选填，默认“某位群友”）';
     nickInput.value = savedNick;
     const nickApplyBtn = $('button', 'secondary-btn', '印上名字');
@@ -1154,6 +1211,7 @@
 
     const img = document.createElement('img');
     img.className = 'poster-preview';
+    img.decoding = 'async';
     img.alt = '我不是人机认证证书';
     box.appendChild(img);
 
@@ -1532,6 +1590,7 @@
   soundToggleBtn.onclick = () => {
     soundEnabled = !soundEnabled;
     soundToggleBtn.textContent = `音效：${soundEnabled ? '开' : '关'}`;
+    soundToggleBtn.setAttribute('aria-pressed', String(soundEnabled));
     if (soundEnabled) sfx.click();
   };
 
