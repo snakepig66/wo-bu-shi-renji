@@ -1,0 +1,1139 @@
+(() => {
+  'use strict';
+
+  const root = document.getElementById('levelRoot');
+  const sub = document.getElementById('levelSubtitle');
+  const statBadge = document.getElementById('statBadge');
+  const progressFill = document.getElementById('progressFill');
+  const resetBtn = document.getElementById('resetBtn');
+  const soundToggleBtn = document.getElementById('soundToggleBtn');
+
+  const STORAGE_KEY = 'not-a-robot-mvp-v1';
+  let soundEnabled = true;
+  let audioCtx = null;
+
+  const $ = (tag, cls, txt) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (txt !== undefined) el.textContent = txt;
+    return el;
+  };
+
+  function vibrate(ms = 25) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(ms);
+    } catch (_) {}
+  }
+
+  function tone(freq = 520, duration = 0.08, type = 'sine', gainVal = 0.06, delay = 0) {
+    if (!soundEnabled) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const t0 = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(gainVal, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t0);
+      osc.stop(t0 + duration);
+    } catch (_) {}
+  }
+
+  const sfx = {
+    click: () => { tone(640, 0.045, 'triangle', 0.05); vibrate(10); },
+    wrong: () => {
+      tone(190, 0.12, 'sawtooth', 0.07, 0);
+      tone(145, 0.14, 'sawtooth', 0.06, 0.09);
+      vibrate([35, 30, 45]);
+    },
+    ok: () => {
+      tone(523.25, 0.08, 'triangle', 0.06, 0);
+      tone(659.25, 0.09, 'triangle', 0.06, 0.07);
+      tone(783.99, 0.14, 'triangle', 0.07, 0.14);
+      vibrate(20);
+    },
+    stamp: () => {
+      tone(160, 0.15, 'square', 0.08, 0);
+      tone(95, 0.2, 'triangle', 0.09, 0.05);
+      vibrate(40);
+    }
+  };
+
+  // 全局埋点与关卡状态
+  const state = {
+    idx: 0,
+    totalErrors: 0,
+    startTime: Date.now(),
+    levelStartTime: Date.now(),
+    soulTag: '深夜刷手机选手',
+    metrics: [] // { id, title, errors, timeMs, hintUsed, skipped }
+  };
+
+  let rescueTimer = null;
+  let activeCleanup = null;
+
+  function ensureMetric(idx) {
+    if (!state.metrics[idx]) {
+      state.metrics[idx] = {
+        id: levels[idx].id,
+        title: levels[idx].title,
+        errors: 0,
+        timeMs: 0,
+        hintUsed: false,
+        skipped: false
+      };
+    }
+    return state.metrics[idx];
+  }
+
+  function updateHeader() {
+    const total = levels.length;
+    if (state.idx < total) {
+      sub.textContent = `第 ${state.idx + 1} / ${total} 关：${levels[state.idx].title}`;
+      progressFill.style.width = `${Math.round(((state.idx + 1) / total) * 100)}%`;
+    } else {
+      sub.textContent = '认证完成：人类身份核验结果';
+      progressFill.style.width = '100%';
+    }
+    statBadge.textContent = `翻车 ${state.totalErrors} 次`;
+  }
+
+  function createCard(headSub, headTitle) {
+    const box = $('div', 'captcha-card');
+    if (headTitle) {
+      const head = $('div', 'captcha-head');
+      head.appendChild($('div', 'captcha-head-sub', headSub));
+      head.appendChild($('div', 'captcha-head-title', headTitle));
+      box.appendChild(head);
+    }
+    root.appendChild(box);
+    return box;
+  }
+
+  function attachRescue(box, hintText) {
+    const metric = ensureMetric(state.idx);
+    let shown = false;
+    const bar = $('div', 'rescue-bar');
+    bar.style.display = 'none';
+    const text = $('span', 'rescue-text', '卡住了？看看真人类提示');
+    const actions = $('div', 'rescue-actions');
+    const hintBtn = $('button', 'rescue-btn', '摇个提示');
+    const skipBtn = $('button', 'rescue-btn skip', '跳过(广告位)');
+    actions.appendChild(hintBtn);
+    actions.appendChild(skipBtn);
+    bar.appendChild(text);
+    bar.appendChild(actions);
+    box.appendChild(bar);
+
+    const statusEl = box.querySelector('.status-line');
+
+    hintBtn.onclick = () => {
+      sfx.click();
+      metric.hintUsed = true;
+      if (statusEl) {
+        statusEl.className = 'status-line ok';
+        statusEl.textContent = `💡 提示：${hintText}`;
+      } else {
+        text.textContent = `💡 ${hintText}`;
+      }
+      hintBtn.disabled = true;
+    };
+
+    skipBtn.onclick = () => {
+      sfx.click();
+      metric.skipped = true;
+      passLevel(true);
+    };
+
+    function maybeShow() {
+      if (shown) return;
+      shown = true;
+      bar.style.display = 'flex';
+    }
+
+    clearTimeout(rescueTimer);
+    rescueTimer = setTimeout(maybeShow, 18000);
+
+    return {
+      recordError: (msg) => {
+        state.totalErrors += 1;
+        metric.errors += 1;
+        updateHeader();
+        sfx.wrong();
+        box.classList.remove('shake');
+        void box.offsetWidth;
+        box.classList.add('shake');
+        if (statusEl && msg) {
+          statusEl.className = 'status-line err';
+          statusEl.textContent = msg;
+        }
+        if (metric.errors >= 2) maybeShow();
+      }
+    };
+  }
+
+  function passLevel(isSkip = false) {
+    clearTimeout(rescueTimer);
+    if (activeCleanup) {
+      activeCleanup();
+      activeCleanup = null;
+    }
+    const metric = ensureMetric(state.idx);
+    metric.timeMs = Date.now() - state.levelStartTime;
+    if (!isSkip) sfx.ok();
+
+    window.__mvpMetrics = {
+      totalErrors: state.totalErrors,
+      totalTimeMs: Date.now() - state.startTime,
+      levels: state.metrics
+    };
+
+    setTimeout(() => {
+      state.idx += 1;
+      render();
+    }, isSkip ? 150 : 520);
+  }
+
+  // ================= 10 个本土化 MVP 关卡 =================
+
+  // 1. 经典开场：你以为点一下就完了？
+  function levelCheckbox(box) {
+    box.appendChild($('h3', 'captcha-instruction', '第一步：先证明你不是脚本'));
+    box.appendChild($('p', 'captcha-sub', '请用人类手指轻触下方复选框。'));
+
+    const cardEl = $('div', 'checkbox-box-card');
+    const left = $('div', 'checkbox-left');
+    const sq = $('div', 'checkbox-square');
+    const label = $('span', 'checkbox-label', '我不是人机');
+    left.appendChild(sq);
+    left.appendChild(label);
+
+    const logo = $('div', 'checkbox-logo');
+    logo.innerHTML = '<div>🛡️</div><div>人类验证</div>';
+    cardEl.appendChild(left);
+    cardEl.appendChild(logo);
+    box.appendChild(cardEl);
+
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '按系统要求连点两次即可，别犹豫。');
+
+    let step = 0;
+    cardEl.onclick = () => {
+      if (step === 0) {
+        sfx.click();
+        step = 1;
+        sq.classList.add('loading');
+        label.textContent = '检测到手速太丝滑…再点一次确认不是脚本';
+        st.className = 'status-line';
+        st.textContent = '请再次点击左侧方框';
+      } else if (step === 1) {
+        step = 2;
+        sq.classList.remove('loading');
+        sq.classList.add('checked');
+        label.textContent = '确认完毕，像个活人';
+        st.className = 'status-line ok';
+        st.textContent = '初筛通过，进入下一关！';
+        passLevel();
+      } else {
+        rescue.recordError('已经通过了别乱点！');
+      }
+    };
+  }
+
+  // 2. 找真正的关闭按钮
+  function levelFakeClose(box) {
+    const stage = $('div', 'ad-stage');
+    const banner = $('div', 'ad-banner');
+    banner.innerHTML = '<div style="font-size:16px;font-weight:800;color:#ea580c;">🎉 恭喜获得 999 元人机大礼包</div><div style="font-size:12px;color:#6b7280;margin-top:6px;">点击任意“×”立即领取并跳转下载</div>';
+    stage.appendChild(banner);
+
+    const fakePositions = [
+      { top: '8px', right: '8px', txt: '×' },
+      { top: '12px', left: '10px', txt: '✕' },
+      { bottom: '44px', left: '22px', txt: '×' },
+      { top: '126px', right: '18px', txt: '关闭' },
+      { bottom: '14px', left: '46%', txt: '×' }
+    ];
+
+    const st = $('div', 'status-line');
+    box.appendChild(stage);
+    box.appendChild(st);
+    const rescue = attachRescue(box, '大号的 × 全是广告陷阱，找右下角半透明的小字“跳过广告”。');
+
+    fakePositions.forEach((pos, i) => {
+      const btn = $('button', 'ad-close-fake', pos.txt);
+      if (pos.txt === '关闭') {
+        btn.style.width = 'auto';
+        btn.style.padding = '0 10px';
+        btn.style.borderRadius = '999px';
+        btn.style.fontSize = '12px';
+      }
+      Object.assign(btn.style, pos);
+      btn.onclick = () => {
+        const msgs = [
+          '上当了！这是假关闭按钮，正在为你下载 3 个垃圾软件（才怪）',
+          '又中招了！广告商最喜欢你这种老实人',
+          '别点大叉号！真正的关闭从来都不长这样'
+        ];
+        rescue.recordError(msgs[i % msgs.length]);
+      };
+      stage.appendChild(btn);
+    });
+
+    const realBtn = $('button', 'ad-close-real', '跳过广告');
+    realBtn.onclick = () => {
+      st.className = 'status-line ok';
+      st.textContent = '老江湖了！一眼识破广告套路。';
+      passLevel();
+    };
+    stage.appendChild(realBtn);
+  }
+
+  // 3. 抢票滑块验证
+  function levelTicketSlider(box) {
+    box.appendChild($('p', 'captcha-sub', '把“票”字方块稳稳拖进虚线框里。注意：太快会被当成黄牛脚本！'));
+
+    const trackBox = $('div', 'slider-track-box');
+    const target = $('div', 'slider-target-zone', '检票口');
+    const piece = $('div', 'slider-piece', '票');
+    let targetX = 210;
+
+    trackBox.appendChild(target);
+    trackBox.appendChild(piece);
+    box.appendChild(trackBox);
+
+    const rail = $('div', 'slider-rail', '向右拖动滑块完成抢票');
+    const thumb = $('div', 'slider-thumb', '>>');
+    rail.appendChild(thumb);
+    box.appendChild(rail);
+
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '快接近虚线框时它会偷偷往右躲一次，别松手继续跟过去对齐再松开，且别滑太猛。');
+
+    let dragging = false;
+    let startClientX = 0;
+    let startTime = 0;
+    let dodged = false;
+    let currentX = 3;
+
+    function layoutInit() {
+      const maxW = trackBox.clientWidth || 300;
+      targetX = Math.round(maxW * 0.62);
+      target.style.left = `${targetX}px`;
+      piece.style.left = '10px';
+    }
+    requestAnimationFrame(layoutInit);
+
+    const onDown = (e) => {
+      dragging = true;
+      startClientX = e.clientX;
+      startTime = Date.now();
+      thumb.setPointerCapture(e.pointerId);
+      sfx.click();
+    };
+
+    const onMove = (e) => {
+      if (!dragging) return;
+      const maxRail = rail.clientWidth - thumb.clientWidth - 4;
+      const dx = e.clientX - startClientX;
+      currentX = Math.max(3, Math.min(maxRail, 3 + dx));
+      thumb.style.left = `${currentX}px`;
+
+      const ratio = currentX / Math.max(1, maxRail);
+      const maxPiece = trackBox.clientWidth - piece.clientWidth - 10;
+      const px = 10 + ratio * (maxPiece - 10);
+      piece.style.left = `${px}px`;
+
+      // 快对齐时偷偷右移一次
+      if (!dodged && Math.abs(px - targetX) < 26) {
+        dodged = true;
+        targetX = Math.min(trackBox.clientWidth - target.clientWidth - 8, targetX + 38);
+        target.style.left = `${targetX}px`;
+        st.className = 'status-line';
+        st.textContent = '👀 检票口突然往右挪了一步，追上去！';
+      }
+    };
+
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      const elapsed = Date.now() - startTime;
+      const px = parseFloat(piece.style.left) || 10;
+      const diff = Math.abs(px - targetX);
+
+      if (diff <= 14) {
+        if (elapsed < 380) {
+          rescue.recordError(`手速 ${elapsed}ms？快得像抢票外挂，慢一点再试！`);
+          currentX = 3;
+          thumb.style.left = '3px';
+          piece.style.left = '10px';
+          dodged = false;
+          layoutInit();
+        } else {
+          st.className = 'status-line ok';
+          st.textContent = '抢票成功！手速刚柔并济。';
+          passLevel();
+        }
+      } else {
+        rescue.recordError('没对齐检票口，差一点就抢到了！');
+        currentX = 3;
+        thumb.style.left = '3px';
+        piece.style.left = '10px';
+        dodged = false;
+        layoutInit();
+      }
+    };
+
+    thumb.addEventListener('pointerdown', onDown);
+    thumb.addEventListener('pointermove', onMove);
+    thumb.addEventListener('pointerup', onUp);
+    thumb.addEventListener('pointercancel', onUp);
+  }
+
+  // 4. 人类手抖画圆判定
+  function levelHumanCircle(box) {
+    box.appendChild($('p', 'captcha-sub', '请在下方区域一笔画出一个圆。注意：画得太标准会被判为机械臂！'));
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'draw-canvas';
+    box.appendChild(canvas);
+
+    const row = $('div', 'verify-row');
+    const clearBtn = $('button', 'secondary-btn', '重画');
+    const checkBtn = $('button', 'primary-btn', '提交画作');
+    row.appendChild(clearBtn);
+    row.appendChild(checkBtn);
+    box.appendChild(row);
+
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '一笔画个闭环圆即可，不用太圆，带点手抖的毛边才像人类。');
+
+    let points = [];
+    let drawing = false;
+    const ctx = canvas.getContext('2d');
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(280, Math.round(rect.width));
+      canvas.height = 260;
+      drawGuide();
+    }
+
+    function drawGuide() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.strokeStyle = '#e5e7eb';
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(canvas.width / 2, canvas.height / 2, 72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    requestAnimationFrame(resize);
+
+    function getPos(e) {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      drawing = true;
+      points = [getPos(e)];
+      canvas.setPointerCapture(e.pointerId);
+      drawGuide();
+      ctx.strokeStyle = '#1a73e8';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      const p = getPos(e);
+      points.push(p);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    });
+
+    const endDraw = () => { drawing = false; };
+    canvas.addEventListener('pointerup', endDraw);
+    canvas.addEventListener('pointercancel', endDraw);
+
+    clearBtn.onclick = () => {
+      sfx.click();
+      points = [];
+      drawGuide();
+      st.textContent = '';
+    };
+
+    checkBtn.onclick = () => {
+      if (points.length < 18) {
+        rescue.recordError('这连半个圈都算不上，认真画一圈！');
+        return;
+      }
+      const cx = points.reduce((s, p) => s + p.x, 0) / points.length;
+      const cy = points.reduce((s, p) => s + p.y, 0) / points.length;
+      const dists = points.map((p) => Math.hypot(p.x - cx, p.y - cy));
+      const avgR = dists.reduce((s, d) => s + d, 0) / dists.length;
+      if (avgR < 28) {
+        rescue.recordError('画太小了，放大点画个像样的圆。');
+        return;
+      }
+      const closeGap = Math.hypot(points[0].x - points[points.length - 1].x, points[0].y - points[points.length - 1].y);
+      if (closeGap > avgR * 0.9) {
+        rescue.recordError('开口太大了，记得把圆首尾连起来！');
+        return;
+      }
+      const variance = dists.reduce((s, d) => s + Math.abs(d - avgR), 0) / dists.length;
+      const score = Math.max(0, Math.round((1 - variance / avgR) * 100));
+
+      if (score >= 95) {
+        rescue.recordError(`圆度 ${score}%！标准得像圆规机械臂，人类画不出这么圆。`);
+      } else if (score < 62) {
+        rescue.recordError(`圆度只有 ${score}%，这画的是土豆还是鸡蛋？`);
+      } else {
+        st.className = 'status-line ok';
+        st.textContent = `圆度 ${score}%，带着恰到好处的人类手抖，通过！`;
+        passLevel();
+      }
+    };
+  }
+
+  // 5. 微信群潜台词翻译
+  function levelWechatSubtext(box) {
+    const questions = [
+      {
+        sender: '老板（22:48 发在工作群）',
+        msg: '“辛苦大家，这个方案整体不错，就是感觉还差一点意思，明天一早再微调一版吧。”',
+        options: [
+          '确实只要改两个字就行',
+          '准备通宵重写整个方案',
+          '老板夸我很棒，早点睡觉'
+        ],
+        correct: 1,
+        err: '太天真了！在职场语境里，“微调”通常等于推翻重来。'
+      },
+      {
+        sender: '很久没联系的同学',
+        msg: '“在吗？最近忙啥呢？”',
+        options: [
+          '纯粹想关心一下我的近况',
+          '大概率要借钱、砍一刀或发结婚请帖',
+          '准备约我一起免费旅游'
+        ],
+        correct: 1,
+        err: '警惕性太低，建议先装睡三小时看看对方下一句发什么。'
+      }
+    ];
+
+    let qIdx = 0;
+    const chatBox = $('div', 'chat-box');
+    const senderEl = $('div', 'chat-sender');
+    const bubbleEl = $('div', 'chat-bubble');
+    chatBox.appendChild(senderEl);
+    chatBox.appendChild(bubbleEl);
+    box.appendChild(chatBox);
+
+    const list = $('div', 'option-list');
+    box.appendChild(list);
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '按国内微信社交真实痛点来选，越扎心那个越对。');
+
+    function renderQ() {
+      const q = questions[qIdx];
+      senderEl.textContent = `${q.sender}（${qIdx + 1}/${questions.length}）`;
+      bubbleEl.textContent = q.msg;
+      list.innerHTML = '';
+      q.options.forEach((opt, i) => {
+        const btn = $('button', 'option-btn', opt);
+        btn.onclick = () => {
+          if (i === q.correct) {
+            btn.classList.add('right');
+            sfx.ok();
+            qIdx += 1;
+            if (qIdx >= questions.length) {
+              st.className = 'status-line ok';
+              st.textContent = '完全读懂了微信潜台词，老打工人认证！';
+              passLevel();
+            } else {
+              st.className = 'status-line ok';
+              st.textContent = '答对了，看下一条消息…';
+              setTimeout(renderQ, 420);
+            }
+          } else {
+            btn.classList.add('wrong');
+            rescue.recordError(q.err);
+          }
+        };
+        list.appendChild(btn);
+      });
+    }
+    renderQ();
+  }
+
+  // 6. 电商满减凑单心算
+  function levelDiscountMath(box) {
+    box.appendChild($('p', 'captcha-sub', '规则：商品满 300 元减 50 元。你购物车已有 248 元，选哪件凑单最省钱且刚好够满减？'));
+
+    const items = [
+      { label: 'A. 凑单纸巾（49 元）→ 297 元', right: false, err: '297 差 3 块钱满减！纯亏 50 元券。' },
+      { label: 'B. 凑单垃圾袋（53 元）→ 301 元', right: true },
+      { label: 'C. 凑单蓝牙耳机（199 元）→ 447 元', right: false, err: '为了省 50 多花 199，消费主义陷阱中招！' },
+      { label: 'D. 算了不买了直接关掉 App', right: false, err: '虽然很省钱，但这关系统不给过！' }
+    ];
+
+    const list = $('div', 'option-list');
+    box.appendChild(list);
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '300 - 248 = 52，选刚好 ≥ 52 元且最便宜的那个。');
+
+    items.forEach((it) => {
+      const btn = $('button', 'option-btn', it.label);
+      btn.onclick = () => {
+        if (it.right) {
+          btn.classList.add('right');
+          st.className = 'status-line ok';
+          st.textContent = '凑单大师！301 减 50 实付 251，比 248 还少花 3 块（？）。';
+          passLevel();
+        } else {
+          btn.classList.add('wrong');
+          rescue.recordError(it.err);
+        }
+      };
+      list.appendChild(btn);
+    });
+  }
+
+  // 7. 找没有被 AI 味污染的句子
+  function levelSpotHumanText(box) {
+    box.appendChild($('p', 'captcha-sub', '下面 4 句话里有 3 句是 AI 写的，请找出唯一一句“活人”说的话：'));
+
+    const items = [
+      {
+        label: '“首先，我们需要对齐颗粒度，赋能业务闭环；其次，打造差异化抓手；综上所述，未来可期。”',
+        right: false,
+        err: '这股浓浓的 AI 八股+大厂黑话味都快溢出屏幕了！'
+      },
+      {
+        label: '“真服了，外卖点了个微辣结果辣得我直喝冰水，明天再也不点这家了。”',
+        right: true
+      },
+      {
+        label: '“好的，非常理解您的心情！关于这个问题，我们可以从以下三个维度来拆解探讨：”',
+        right: false,
+        err: '一眼大模型客服体，没有半点人类感情。'
+      },
+      {
+        label: '“在这个充满机遇与挑战的时代，让我们携手共进，书写更加辉煌的篇章。”',
+        right: false,
+        err: '标准 AI 结尾升华模板，不是人类日常讲话。'
+      }
+    ];
+
+    const list = $('div', 'option-list');
+    box.appendChild(list);
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '选那个带具体生活吐槽、完全没有“首先/其次/维度/闭环”的句子。');
+
+    items.forEach((it) => {
+      const btn = $('button', 'option-btn', it.label);
+      btn.onclick = () => {
+        if (it.right) {
+          btn.classList.add('right');
+          st.className = 'status-line ok';
+          st.textContent = '确实，只有真人类会一边喊辣一边点冰水。';
+          passLevel();
+        } else {
+          btn.classList.add('wrong');
+          rescue.recordError(it.err);
+        }
+      };
+      list.appendChild(btn);
+    });
+  }
+
+  // 8. 忍耐测试：千万别点红按钮
+  function levelDontPress(box) {
+    box.appendChild($('p', 'captcha-sub', '人类定力核验：倒计时结束前，绝对不要点击下面这个红色按钮！'));
+
+    const timerText = $('div', 'captcha-instruction', '剩余忍耐时间：5 秒');
+    timerText.style.textAlign = 'center';
+    box.appendChild(timerText);
+
+    const btn = $('button', 'tempt-btn', '点我直接跳过全关！');
+    box.appendChild(btn);
+
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '把手从屏幕上移开，等 5 秒倒计时归零就行！');
+
+    const baits = [
+      '点我直接跳过全关！',
+      '别人都在点，真的不点吗？',
+      '最后 2 秒，点一下有惊喜！',
+      '别忍了，点吧！'
+    ];
+
+    let left = 5;
+    const iv = setInterval(() => {
+      left -= 1;
+      if (left > 0) {
+        timerText.textContent = `剩余忍耐时间：${left} 秒`;
+        btn.textContent = baits[(5 - left) % baits.length];
+      } else {
+        clearInterval(iv);
+        timerText.textContent = '倒计时结束，定力过关！';
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+        st.className = 'status-line ok';
+        st.textContent = '你居然真的忍住了，不像乱点脚本！';
+        passLevel();
+      }
+    }, 1000);
+
+    activeCleanup = () => clearInterval(iv);
+
+    btn.onclick = () => {
+      left = 5;
+      timerText.textContent = '剩余忍耐时间：5 秒（已重置）';
+      btn.textContent = baits[0];
+      rescue.recordError('叫你别点你还真点！倒计时重新归 5 秒！');
+    };
+  }
+
+  // 9. 套娃红绿灯验证码
+  function levelNestedTraffic(box) {
+    box.appendChild($('p', 'captcha-sub', '点击包含“🚦 红绿灯”的格子（点中后会继续分裂，直到没有红绿灯为止）：'));
+
+    const grid = $('div', 'nested-grid');
+    box.appendChild(grid);
+
+    const row = $('div', 'verify-row');
+    const verifyBtn = $('button', 'primary-btn', '确认全部选完');
+    row.appendChild(verifyBtn);
+    box.appendChild(row);
+
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    const rescue = attachRescue(box, '把带 🚦 的大格子点开分裂，然后选中里面最终含 🚦 的小格子，最后点确认。');
+
+    // 2x2 树结构，其中索引 1 和 2 可分裂
+    const tree = [
+      { icon: '🚗', hasLight: false },
+      {
+        split: false,
+        icon: '🚦',
+        children: [
+          { icon: '🚦', hasLight: true, sel: false },
+          { icon: '🌳', hasLight: false, sel: false },
+          { icon: '🏢', hasLight: false, sel: false },
+          { icon: '🚦', hasLight: true, sel: false }
+        ]
+      },
+      {
+        split: false,
+        icon: '🚦',
+        children: [
+          { icon: '🚕', hasLight: false, sel: false },
+          { icon: '🚦', hasLight: true, sel: false },
+          { icon: '🚲', hasLight: false, sel: false },
+          { icon: '☁️', hasLight: false, sel: false }
+        ]
+      },
+      { icon: '🌳', hasLight: false }
+    ];
+
+    function renderGrid() {
+      grid.innerHTML = '';
+      tree.forEach((node) => {
+        const cell = $('div', 'nested-cell');
+        if (!node.children) {
+          cell.classList.add('leaf');
+          cell.textContent = node.icon;
+          if (node.sel) cell.classList.add('selected');
+          cell.onclick = () => {
+            sfx.click();
+            node.sel = !node.sel;
+            renderGrid();
+          };
+        } else if (!node.split) {
+          cell.classList.add('leaf');
+          cell.innerHTML = `<span>${node.icon}</span><span style="font-size:11px;color:#6b7280;">点击放大</span>`;
+          cell.onclick = () => {
+            sfx.click();
+            node.split = true;
+            renderGrid();
+          };
+        } else {
+          cell.classList.add('split');
+          node.children.forEach((child) => {
+            const subCell = $('div', 'nested-cell leaf');
+            subCell.style.fontSize = '20px';
+            subCell.textContent = child.icon;
+            if (child.sel) subCell.classList.add('selected');
+            subCell.onclick = (e) => {
+              e.stopPropagation();
+              sfx.click();
+              child.sel = !child.sel;
+              renderGrid();
+            };
+            cell.appendChild(subCell);
+          });
+        }
+        grid.appendChild(cell);
+      });
+    }
+
+    renderGrid();
+
+    verifyBtn.onclick = () => {
+      const allSplit = tree.every((n) => !n.children || n.split);
+      if (!allSplit) {
+        rescue.recordError('还有带 🚦 的大格子没点开分裂呢！');
+        return;
+      }
+      const leaves = [];
+      tree.forEach((n) => {
+        if (n.children) leaves.push(...n.children);
+        else leaves.push(n);
+      });
+      const ok = leaves.every((l) => Boolean(l.sel) === Boolean(l.hasLight));
+      if (ok) {
+        st.className = 'status-line ok';
+        st.textContent = '套娃大师！一个红绿灯都没漏。';
+        passLevel();
+      } else {
+        rescue.recordError('选错了或漏选了，仔细检查所有 🚦 格子！');
+      }
+    };
+  }
+
+  // 10. 终极人类灵魂拷问
+  function levelSoulQuestion(box) {
+    box.appendChild($('p', 'captcha-sub', '最后一关：手机电量只剩 1% 且没带充电宝，这时微信弹出重要消息，你会？'));
+
+    const choices = [
+      { label: '火速截图/打字回复“马上回”然后直接关机保命', tag: '极限求生型人类' },
+      { label: '盯着屏幕祈祷这 1% 能撑过未来半小时', tag: '玄学电量信仰者' },
+      { label: '先点开热搜看一眼，顺便把电耗干', tag: '重度手机依赖人' }
+    ];
+
+    const list = $('div', 'option-list');
+    box.appendChild(list);
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+    attachRescue(box, '这题没有标准答案，选最像你本人干的事就行。');
+
+    choices.forEach((c) => {
+      const btn = $('button', 'option-btn', c.label);
+      btn.onclick = () => {
+        btn.classList.add('right');
+        state.soulTag = c.tag;
+        st.className = 'status-line ok';
+        st.textContent = '灵魂契合度 100%，正在为你签发人类认证证书…';
+        passLevel();
+      };
+      list.appendChild(btn);
+    });
+  }
+
+  // ================= 证书结算页（Canvas 2D 原生海报） =================
+
+  function renderCertificate(box) {
+    clearTimeout(rescueTimer);
+    sfx.stamp();
+
+    const totalTimeSec = Math.max(1, Math.round((Date.now() - state.startTime) / 1000));
+    const skippedCount = state.metrics.filter((m) => m.skipped).length;
+    const hintCount = state.metrics.filter((m) => m.hintUsed).length;
+
+    // 含人量计算（挂钩真实耗时、翻车次数与跳过次数）
+    let humanPct = 99 - state.totalErrors * 4 - skippedCount * 8 - hintCount * 2;
+    if (totalTimeSec < 20) humanPct -= 12; // 太快像脚本
+    humanPct = Math.max(18, Math.min(99, humanPct));
+
+    let rank = '纯种碳基生物';
+    if (humanPct < 55) rank = '建议回炉重造的人机';
+    else if (humanPct < 75) rank = '疑似外包人机';
+    else if (humanPct < 88) rank = '野生熬夜人类';
+
+    // 找出最卡的一关
+    let hardest = state.metrics[0] || { title: '人机初筛', errors: 0, timeMs: 0 };
+    state.metrics.forEach((m) => {
+      const scoreM = m.errors * 10000 + m.timeMs;
+      const scoreH = hardest.errors * 10000 + hardest.timeMs;
+      if (scoreM > scoreH) hardest = m;
+    });
+
+    const roast = state.totalErrors === 0
+      ? `全程 0 翻车仅用 ${totalTimeSec} 秒，稳得连系统都怀疑你是不是偷偷开了脚本。`
+      : `在「${hardest.title}」狂翻车 ${hardest.errors} 次，${state.soulTag}实锤了。`;
+
+    // 生成 9:16 竖版高清 Canvas 海报
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 1120;
+    const ctx = canvas.getContext('2d');
+
+    // 背景与卡片底
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, 0, 720, 1120);
+
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, 36, 36, 648, 1048, 28);
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // 顶部蓝色验证头
+    ctx.fillStyle = '#1a73e8';
+    roundRectTop(ctx, 36, 36, 648, 150, 28);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText('HUMAN VERIFICATION CERTIFICATE', 74, 92);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText('我不是人机 · 人类认证书', 74, 148);
+
+    // 含人量主数字
+    ctx.fillStyle = '#64748b';
+    ctx.font = '26px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText('经系统 10 轮严苛折磨，你的含人量为', 74, 260);
+
+    ctx.fillStyle = '#1a73e8';
+    ctx.font = 'bold 124px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText(`${humanPct}%`, 70, 395);
+
+    // 认证等级徽章
+    ctx.fillStyle = '#e8f0fe';
+    roundRect(ctx, 74, 430, 380, 58, 14);
+    ctx.fill();
+    ctx.fillStyle = '#1967d2';
+    ctx.font = 'bold 28px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText(`认证等级：${rank}`, 94, 469);
+
+    // 盖章图形
+    ctx.save();
+    ctx.translate(545, 365);
+    ctx.rotate(-0.22);
+    ctx.strokeStyle = '#d93025';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 76, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#d93025';
+    ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('非人机', 0, -4);
+    ctx.font = 'bold 20px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText('核验通过', 0, 26);
+    ctx.restore();
+
+    // 数据区
+    ctx.fillStyle = '#f8fafc';
+    roundRect(ctx, 74, 520, 572, 140, 18);
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const stats = [
+      ['通关耗时', `${totalTimeSec} 秒`],
+      ['累计翻车', `${state.totalErrors} 次`],
+      ['灵魂标签', state.soulTag]
+    ];
+    stats.forEach((item, i) => {
+      const sx = 104 + i * 185;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '22px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(item[0], sx, 568);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
+      ctx.fillText(item[1], sx, 618);
+    });
+
+    // 毒舌评语
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText('系统毒舌评语：', 74, 725);
+    ctx.fillStyle = '#334155';
+    ctx.font = '26px -apple-system, PingFang SC, sans-serif';
+    wrapText(ctx, roast, 74, 772, 572, 40);
+
+    // 底部引导区
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(74, 920);
+    ctx.lineTo(646, 920);
+    ctx.stroke();
+
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText('长按保存图片，发群里看看谁才是真人类', 74, 980);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '20px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText('《我不是人机》10 关极速内测版', 74, 1022);
+
+    const img = document.createElement('img');
+    img.className = 'poster-preview';
+    img.alt = '我不是人机认证证书';
+    img.src = canvas.toDataURL('image/png');
+    box.appendChild(img);
+
+    box.appendChild($('p', 'poster-tip', '👆 长按上方证书图片即可保存发微信群'));
+
+    const actions = $('div', 'poster-actions');
+    const copyBtn = $('button', 'primary-btn', '一键复制吐槽文案');
+    const replayBtn = $('button', 'secondary-btn', '不服，重测一次');
+    actions.appendChild(copyBtn);
+    actions.appendChild(replayBtn);
+    box.appendChild(actions);
+
+    const st = $('div', 'status-line');
+    box.appendChild(st);
+
+    const shareText = `我在《我不是人机》测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨的是在「${hardest.title}」！你也来测测自己是不是脚本？`;
+
+    copyBtn.onclick = async () => {
+      sfx.click();
+      try {
+        await navigator.clipboard.writeText(shareText);
+        st.className = 'status-line ok';
+        st.textContent = '已复制吐槽文案，快去微信群粘贴晒图吧！';
+      } catch (_) {
+        st.className = 'status-line';
+        st.textContent = shareText;
+      }
+    };
+
+    replayBtn.onclick = () => {
+      sfx.click();
+      resetGame();
+    };
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function roundRectTop(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+    let line = '';
+    let curY = y;
+    for (let i = 0; i < text.length; i += 1) {
+      const testLine = line + text[i];
+      if (ctx.measureText(testLine).width > maxWidth && i > 0) {
+        ctx.fillText(line, x, curY);
+        line = text[i];
+        curY += lineHeight;
+      } else {
+        line = testLine;
+      }
+    }
+    if (line) ctx.fillText(line, x, curY);
+  }
+
+  const levels = [
+    { id: 'checkbox', title: '人机初筛', sub: '安全核验', fn: levelCheckbox },
+    { id: 'fake-close', title: '真假关闭按钮', sub: '日常防坑测试', fn: levelFakeClose },
+    { id: 'ticket-slider', title: '抢票滑块验证', sub: '反黄牛节奏核验', fn: levelTicketSlider },
+    { id: 'human-circle', title: '人类手抖画圆', sub: '生物特征识别', fn: levelHumanCircle },
+    { id: 'wechat-subtext', title: '微信群潜台词', sub: '汉语阅读理解', fn: levelWechatSubtext },
+    { id: 'discount-math', title: '满减凑单心算', sub: '消费决策测试', fn: levelDiscountMath },
+    { id: 'spot-human', title: '剔除 AI 八股文', sub: '语言质感鉴别', fn: levelSpotHumanText },
+    { id: 'dont-press', title: '定力忍耐测试', sub: '冲动控制核验', fn: levelDontPress },
+    { id: 'nested-traffic', title: '套娃红绿灯', sub: '耐心极限测试', fn: levelNestedTraffic },
+    { id: 'soul-question', title: '终极灵魂拷问', sub: '最后一关', fn: levelSoulQuestion }
+  ];
+
+  function render() {
+    clearTimeout(rescueTimer);
+    if (activeCleanup) {
+      activeCleanup();
+      activeCleanup = null;
+    }
+    root.innerHTML = '';
+    updateHeader();
+
+    if (state.idx >= levels.length) {
+      const box = createCard('', '');
+      renderCertificate(box);
+      return;
+    }
+
+    state.levelStartTime = Date.now();
+    ensureMetric(state.idx);
+    const lv = levels[state.idx];
+    const box = createCard(lv.sub, lv.title);
+    lv.fn(box);
+    window.scrollTo(0, 0);
+  }
+
+  function resetGame() {
+    state.idx = 0;
+    state.totalErrors = 0;
+    state.startTime = Date.now();
+    state.metrics = [];
+    render();
+  }
+
+  resetBtn.onclick = () => {
+    sfx.click();
+    resetGame();
+  };
+
+  soundToggleBtn.onclick = () => {
+    soundEnabled = !soundEnabled;
+    soundToggleBtn.textContent = `音效：${soundEnabled ? '开' : '关'}`;
+    if (soundEnabled) sfx.click();
+  };
+
+  // 支持 URL 参数 ?level=1..10 跳关调试
+  const qLv = parseInt(new URLSearchParams(location.search).get('level') || '1', 10);
+  if (!Number.isNaN(qLv) && qLv >= 1 && qLv <= levels.length + 1) {
+    state.idx = qLv - 1;
+  }
+
+  try {
+    localStorage.setItem(STORAGE_KEY, 'ready');
+  } catch (_) {}
+
+  render();
+})();
