@@ -128,12 +128,18 @@
   function saveRecord(mode, pct, sec) {
     const rec = loadRecords();
     const prev = rec[mode];
-    const isNewBest = !prev || pct > prev.pct || (pct === prev.pct && sec < prev.sec);
+    if (!prev) {
+      rec[mode] = { pct, sec, at: Date.now() };
+      try { localStorage.setItem(RECORDS_KEY, JSON.stringify(rec)); } catch (_) {}
+      return 'first';
+    }
+    const isNewBest = pct > prev.pct || (pct === prev.pct && sec < prev.sec);
     if (isNewBest) {
       rec[mode] = { pct, sec, at: Date.now() };
       try { localStorage.setItem(RECORDS_KEY, JSON.stringify(rec)); } catch (_) {}
+      return 'record';
     }
-    return isNewBest;
+    return 'none';
   }
 
   function updateHeader() {
@@ -282,13 +288,13 @@
 
   // ================= 10 个本土化 MVP 关卡 =================
 
-  // 1. 经典开场：嵌难度选择 + 复选框
+  // 1. 经典开场：嵌难度选择 + 复选框 + 梗预告区
   function levelCheckbox(box) {
     box.appendChild($('h3', 'captcha-instruction', '第一步：先选段位，再证明你不是脚本'));
 
     const diffSwitch = $('div', 'diff-switch');
-    const normalBtn = $('button', 'diff-btn', '🙂 普通人类（默认）');
-    const hardBtn = $('button', 'diff-btn hard', '🔥 硬核活人（地狱）');
+    const normalBtn = $('button', 'diff-btn', '🙂 普通人类');
+    const hardBtn = $('button', 'diff-btn hard', '🔥 硬核地狱');
     diffSwitch.appendChild(normalBtn);
     diffSwitch.appendChild(hardBtn);
     box.appendChild(diffSwitch);
@@ -314,6 +320,15 @@
 
     const st = $('div', 'status-line');
     box.appendChild(st);
+
+    const teaser = $('div', 'teaser-box');
+    teaser.appendChild($('div', 'teaser-title', '接下来你会遇到的反人类考题：'));
+    const teaserGrid = $('div', 'teaser-grid');
+    ['❌ 真假广告关闭 ×', '🎫 逃跑抢票滑块', '⭕ 手抖画圆判AI', '💬 微信群潜台词'].forEach((txt) => {
+      teaserGrid.appendChild($('div', 'teaser-chip', txt));
+    });
+    teaser.appendChild(teaserGrid);
+    box.appendChild(teaser);
 
     const rec = loadRecords();
     if (rec.normal || rec.hard) {
@@ -1150,14 +1165,18 @@
     clearTimeout(rescueTimer);
     sfx.stamp();
 
-    const totalTimeSec = Math.max(1, Math.round((Date.now() - state.startTime) / 1000));
+    const isPreview = state.metrics.length === 0;
+    const totalTimeSec = isPreview ? null : Math.max(1, Math.round((Date.now() - state.startTime) / 1000));
+    const timeLabel = isPreview ? '未计时' : `${totalTimeSec} 秒`;
     const skippedCount = state.metrics.filter((m) => m.skipped).length;
     const hintCount = state.metrics.filter((m) => m.hintUsed).length;
 
     const hard = isHard();
     const errPenalty = hard ? 6 : 4;
-    let humanPct = 99 - state.totalErrors * errPenalty - skippedCount * 10 - hintCount * 3;
-    if (totalTimeSec < 20) humanPct -= 12;
+    let humanPct = isPreview
+      ? (hard ? 88 : 92)
+      : (99 - state.totalErrors * errPenalty - skippedCount * 10 - hintCount * 3);
+    if (!isPreview && totalTimeSec < 20) humanPct -= 12;
     humanPct = Math.max(15, Math.min(99, humanPct));
 
     let rank = hard ? '地狱通关硬核活人' : '纯种碳基生物';
@@ -1172,10 +1191,13 @@
       if (scoreM > scoreH) hardest = m;
     });
 
-    const certNo = `CN-${new Date().getFullYear()}-${String(1000 + ((totalTimeSec * 73 + state.totalErrors * 19 + humanPct * 11) % 8999))}`;
-    const roast = state.totalErrors === 0
-      ? `在${hard ? '地狱模式' : '普通模式'}全程 0 翻车仅用 ${totalTimeSec} 秒，稳得系统怀疑你偷偷开了外挂。`
-      : `在「${hardest.title}」狂翻车 ${hardest.errors} 次，${state.soulTag}实锤，建议发群里自证清白。`;
+    const certSeed = (totalTimeSec || 66) * 73 + state.totalErrors * 19 + humanPct * 11;
+    const certNo = `CN-${new Date().getFullYear()}-${String(1000 + (certSeed % 8999))}`;
+    const roast = isPreview
+      ? '当前为直达证书预览，尚未经历 10 关实战折磨；点下方重测即可生成你的真实含人量！'
+      : (state.totalErrors === 0
+          ? `在${hard ? '地狱模式' : '普通模式'}全程 0 翻车仅用 ${totalTimeSec} 秒，稳得系统怀疑你偷偷开了外挂。`
+          : `在「${hardest.title}」狂翻车 ${hardest.errors} 次，${state.soulTag}实锤，建议发群里自证清白。`);
 
     // 四维人味诊断（按真实关卡翻车数计算）
     const getDim = (id, base) => {
@@ -1195,9 +1217,13 @@
     let savedNick = '';
     try { savedNick = localStorage.getItem('not-a-robot-nick') || ''; } catch (_) {}
 
-    const isNewBest = saveRecord(hard ? 'hard' : 'normal', humanPct, totalTimeSec);
-    if (isNewBest) {
-      box.appendChild($('div', 'new-record-badge', hard ? '🏆 刷新地狱模式最高含人量纪录！' : '🎉 刷新个人最高含人量纪录！'));
+    if (!isPreview) {
+      const recordStatus = saveRecord(hard ? 'hard' : 'normal', humanPct, totalTimeSec);
+      if (recordStatus === 'first') {
+        box.appendChild($('div', 'new-record-badge', hard ? '🏆 首次通关地狱模式 · 黑金认证' : '✨ 首次通关认证'));
+      } else if (recordStatus === 'record') {
+        box.appendChild($('div', 'new-record-badge', hard ? '🏆 刷新地狱模式最高含人量纪录！' : '🎉 刷新个人最高含人量纪录！'));
+      }
     }
 
     const nickRow = $('div', 'cert-nick-row');
@@ -1302,7 +1328,7 @@
       ctx.stroke();
 
       const stats = [
-        ['通关耗时', `${totalTimeSec} 秒`],
+        ['通关耗时', timeLabel],
         ['累计翻车', `${state.totalErrors} 次`],
         ['灵魂标签', state.soulTag]
       ];
@@ -1396,10 +1422,11 @@
 
     // 3 种群聊风格文案切换（自动附带当前游戏链接）
     const shareUrl = location.href;
+    const timeTextForShare = isPreview ? '刚围观完证书样张' : `耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次`;
     const copyTemplates = [
       {
         name: '挑衅群友',
-        text: () => `我在《我不是人机》${hard ? '【地狱模式】' : ''}测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨卡在「${hardest.title}」！群里谁敢来比一下含人量？\n${shareUrl}`
+        text: () => `我在《我不是人机》${hard ? '【地狱模式】' : ''}测出含人量 ${humanPct}%（${rank}），${timeTextForShare}${isPreview ? '' : `，最惨卡在「${hardest.title}」`}！群里谁敢来比一下含人量？\n${shareUrl}`
       },
       {
         name: '凡尔赛炫耀',
@@ -1407,7 +1434,7 @@
       },
       {
         name: '甩锅吐槽',
-        text: () => `救命！这破测试《我不是人机》差点把我测成脚本，我在「${hardest.title}」翻车 ${hardest.errors} 次，最终含人量 ${humanPct}%，你们帮我看看这题是不是有病😂\n${shareUrl}`
+        text: () => `救命！这破测试《我不是人机》差点把我测成脚本${isPreview ? '' : `，我在「${hardest.title}」翻车 ${hardest.errors} 次`}，最终含人量 ${humanPct}%，你们帮我看看这题是不是有病😂\n${shareUrl}`
       }
     ];
 
