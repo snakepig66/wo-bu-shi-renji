@@ -64,15 +64,20 @@
     }
   };
 
+  const brandTag = document.querySelector('.brand-tag');
+
   // 全局埋点与关卡状态
   const state = {
     idx: 0,
+    difficulty: 'normal', // 'normal' | 'hard'
     totalErrors: 0,
     startTime: Date.now(),
     levelStartTime: Date.now(),
     soulTag: '深夜刷手机选手',
     metrics: [] // { id, title, errors, timeMs, hintUsed, skipped }
   };
+
+  const isHard = () => state.difficulty === 'hard';
 
   let rescueTimer = null;
   let activeCleanup = null;
@@ -93,11 +98,15 @@
 
   function updateHeader() {
     const total = levels.length;
+    if (brandTag) {
+      brandTag.textContent = isHard() ? '地狱模式' : '极速内测版';
+      brandTag.classList.toggle('hard', isHard());
+    }
     if (state.idx < total) {
       sub.textContent = `第 ${state.idx + 1} / ${total} 关：${levels[state.idx].title}`;
       progressFill.style.width = `${Math.round(((state.idx + 1) / total) * 100)}%`;
     } else {
-      sub.textContent = '认证完成：人类身份核验结果';
+      sub.textContent = isHard() ? '认证完成：地狱模式黑金证书' : '认证完成：人类身份核验结果';
       progressFill.style.width = '100%';
     }
     statBadge.textContent = `翻车 ${state.totalErrors} 次`;
@@ -157,7 +166,7 @@
     }
 
     clearTimeout(rescueTimer);
-    rescueTimer = setTimeout(maybeShow, 18000);
+    rescueTimer = setTimeout(maybeShow, isHard() ? 28000 : 18000);
 
     return {
       recordError: (msg) => {
@@ -172,7 +181,7 @@
           statusEl.className = 'status-line err';
           statusEl.textContent = msg;
         }
-        if (metric.errors >= 2) maybeShow();
+        if (metric.errors >= (isHard() ? 3 : 2)) maybeShow();
       }
     };
   }
@@ -201,10 +210,19 @@
 
   // ================= 10 个本土化 MVP 关卡 =================
 
-  // 1. 经典开场：你以为点一下就完了？
+  // 1. 经典开场：嵌难度选择 + 复选框
   function levelCheckbox(box) {
-    box.appendChild($('h3', 'captcha-instruction', '第一步：先证明你不是脚本'));
-    box.appendChild($('p', 'captcha-sub', '请用人类手指轻触下方复选框。'));
+    box.appendChild($('h3', 'captcha-instruction', '第一步：先选段位，再证明你不是脚本'));
+
+    const diffSwitch = $('div', 'diff-switch');
+    const normalBtn = $('button', 'diff-btn', '🙂 普通人类（默认）');
+    const hardBtn = $('button', 'diff-btn hard', '🔥 硬核活人（地狱）');
+    diffSwitch.appendChild(normalBtn);
+    diffSwitch.appendChild(hardBtn);
+    box.appendChild(diffSwitch);
+
+    const diffNote = $('div', 'diff-note');
+    box.appendChild(diffNote);
 
     const cardEl = $('div', 'checkbox-box-card');
     const left = $('div', 'checkbox-left');
@@ -221,22 +239,58 @@
 
     const st = $('div', 'status-line');
     box.appendChild(st);
-    const rescue = attachRescue(box, '按系统要求连点两次即可，别犹豫。');
+    const rescue = attachRescue(box, '按系统要求连点确认即可，地狱模式要多点一次。');
 
     let step = 0;
+
+    function syncDiffUI() {
+      const hard = isHard();
+      normalBtn.classList.toggle('active', !hard);
+      hardBtn.classList.toggle('active', hard);
+      diffNote.classList.toggle('hard', hard);
+      diffNote.textContent = hard
+        ? '地狱模式：滑块二连躲、画圆严判、忍耐 8 秒、假按钮会漂移，通关解锁黑金限定证书！'
+        : '普通模式：容错友好、3 分钟爽过，适合先摸清系统套路。';
+      updateHeader();
+    }
+    syncDiffUI();
+
+    normalBtn.onclick = () => {
+      if (step > 0) return;
+      sfx.click();
+      state.difficulty = 'normal';
+      syncDiffUI();
+    };
+
+    hardBtn.onclick = () => {
+      if (step > 0) return;
+      sfx.click();
+      state.difficulty = 'hard';
+      syncDiffUI();
+    };
+
     cardEl.onclick = () => {
+      const needSteps = isHard() ? 3 : 2;
       if (step === 0) {
         sfx.click();
         step = 1;
         sq.classList.add('loading');
-        label.textContent = '检测到手速太丝滑…再点一次确认不是脚本';
+        label.textContent = isHard()
+          ? '敢选地狱模式？再点一次证明你手没抖'
+          : '检测到手速太丝滑…再点一次确认不是脚本';
         st.className = 'status-line';
         st.textContent = '请再次点击左侧方框';
-      } else if (step === 1) {
+      } else if (step === 1 && needSteps === 3) {
+        sfx.click();
         step = 2;
+        label.textContent = '最后一次确认：真的不怕血压升高？';
+        st.className = 'status-line';
+        st.textContent = '再点一下，正式开虐！';
+      } else if (step < needSteps) {
+        step = needSteps;
         sq.classList.remove('loading');
         sq.classList.add('checked');
-        label.textContent = '确认完毕，像个活人';
+        label.textContent = isHard() ? '好胆量，地狱试炼开始' : '确认完毕，像个活人';
         st.className = 'status-line ok';
         st.textContent = '初筛通过，进入下一关！';
         passLevel();
@@ -266,6 +320,7 @@
     box.appendChild(st);
     const rescue = attachRescue(box, '大号的 × 全是广告陷阱，找右下角半透明的小字“跳过广告”。');
 
+    const fakeBtns = [];
     fakePositions.forEach((pos, i) => {
       const btn = $('button', 'ad-close-fake', pos.txt);
       if (pos.txt === '关闭') {
@@ -276,6 +331,13 @@
       }
       Object.assign(btn.style, pos);
       btn.onclick = () => {
+        if (isHard()) {
+          fakeBtns.forEach((fb) => {
+            const dx = Math.round((Math.random() - 0.5) * 32);
+            const dy = Math.round((Math.random() - 0.5) * 24);
+            fb.style.transform = `translate(${dx}px, ${dy}px)`;
+          });
+        }
         const msgs = [
           '上当了！这是假关闭按钮，正在为你下载 3 个垃圾软件（才怪）',
           '又中招了！广告商最喜欢你这种老实人',
@@ -283,10 +345,15 @@
         ];
         rescue.recordError(msgs[i % msgs.length]);
       };
+      fakeBtns.push(btn);
       stage.appendChild(btn);
     });
 
     const realBtn = $('button', 'ad-close-real', '跳过广告');
+    if (isHard()) {
+      realBtn.style.opacity = '0.55';
+      realBtn.style.fontSize = '11px';
+    }
     realBtn.onclick = () => {
       st.className = 'status-line ok';
       st.textContent = '老江湖了！一眼识破广告套路。';
@@ -315,17 +382,23 @@
 
     const st = $('div', 'status-line');
     box.appendChild(st);
-    const rescue = attachRescue(box, '快接近虚线框时它会偷偷往右躲一次，别松手继续跟过去对齐再松开，且别滑太猛。');
+    const rescue = attachRescue(
+      box,
+      isHard()
+        ? '地狱模式检票口会左右连躲两次，别松手跟紧对齐再放开，且速度别太快。'
+        : '快接近虚线框时它会偷偷往右躲一次，别松手继续跟过去对齐再松开，且别滑太猛。'
+    );
 
     let dragging = false;
     let startClientX = 0;
     let startTime = 0;
-    let dodged = false;
+    let dodgeCount = 0;
+    const maxDodges = isHard() ? 2 : 1;
     let currentX = 3;
 
     function layoutInit() {
       const maxW = trackBox.clientWidth || 300;
-      targetX = Math.round(maxW * 0.62);
+      targetX = Math.round(maxW * (isHard() ? 0.56 : 0.62));
       target.style.left = `${targetX}px`;
       piece.style.left = '10px';
     }
@@ -351,13 +424,19 @@
       const px = 10 + ratio * (maxPiece - 10);
       piece.style.left = `${px}px`;
 
-      // 快对齐时偷偷右移一次
-      if (!dodged && Math.abs(px - targetX) < 26) {
-        dodged = true;
-        targetX = Math.min(trackBox.clientWidth - target.clientWidth - 8, targetX + 38);
+      // 快对齐时偷偷躲避（普通 1 次，地狱 2 次）
+      if (dodgeCount < maxDodges && Math.abs(px - targetX) < 24) {
+        dodgeCount += 1;
+        if (dodgeCount === 1) {
+          targetX = Math.min(trackBox.clientWidth - target.clientWidth - 8, targetX + 42);
+          st.className = 'status-line';
+          st.textContent = '👀 检票口突然往右挪了一步，追上去！';
+        } else {
+          targetX = Math.max(60, targetX - 58);
+          st.className = 'status-line err';
+          st.textContent = '😈 地狱二连闪！检票口又往左溜了，拉回来！';
+        }
         target.style.left = `${targetX}px`;
-        st.className = 'status-line';
-        st.textContent = '👀 检票口突然往右挪了一步，追上去！';
       }
     };
 
@@ -367,14 +446,16 @@
       const elapsed = Date.now() - startTime;
       const px = parseFloat(piece.style.left) || 10;
       const diff = Math.abs(px - targetX);
+      const tolerance = isHard() ? 10 : 14;
+      const minMs = isHard() ? 520 : 380;
 
-      if (diff <= 14) {
-        if (elapsed < 380) {
+      if (diff <= tolerance) {
+        if (elapsed < minMs) {
           rescue.recordError(`手速 ${elapsed}ms？快得像抢票外挂，慢一点再试！`);
           currentX = 3;
           thumb.style.left = '3px';
           piece.style.left = '10px';
-          dodged = false;
+          dodgeCount = 0;
           layoutInit();
         } else {
           st.className = 'status-line ok';
@@ -386,7 +467,7 @@
         currentX = 3;
         thumb.style.left = '3px';
         piece.style.left = '10px';
-        dodged = false;
+        dodgeCount = 0;
         layoutInit();
       }
     };
@@ -499,10 +580,12 @@
       const variance = dists.reduce((s, d) => s + Math.abs(d - avgR), 0) / dists.length;
       const score = Math.max(0, Math.round((1 - variance / avgR) * 100));
 
-      if (score >= 95) {
-        rescue.recordError(`圆度 ${score}%！标准得像圆规机械臂，人类画不出这么圆。`);
-      } else if (score < 62) {
-        rescue.recordError(`圆度只有 ${score}%，这画的是土豆还是鸡蛋？`);
+      const minScore = isHard() ? 72 : 62;
+      const maxScore = isHard() ? 90 : 95;
+      if (score >= maxScore) {
+        rescue.recordError(`圆度 ${score}%！标准得像圆规机械臂，人类画不出这么圆（需低于 ${maxScore}%）。`);
+      } else if (score < minScore) {
+        rescue.recordError(`圆度只有 ${score}%（需 ≥ ${minScore}%），这画的是土豆还是鸡蛋？`);
       } else {
         st.className = 'status-line ok';
         st.textContent = `圆度 ${score}%，带着恰到好处的人类手抖，通过！`;
@@ -669,9 +752,10 @@
 
   // 8. 忍耐测试：千万别点红按钮
   function levelDontPress(box) {
+    const totalSec = isHard() ? 8 : 5;
     box.appendChild($('p', 'captcha-sub', '人类定力核验：倒计时结束前，绝对不要点击下面这个红色按钮！'));
 
-    const timerText = $('div', 'captcha-instruction', '剩余忍耐时间：5 秒');
+    const timerText = $('div', 'captcha-instruction', `剩余忍耐时间：${totalSec} 秒`);
     timerText.style.textAlign = 'center';
     box.appendChild(timerText);
 
@@ -680,21 +764,22 @@
 
     const st = $('div', 'status-line');
     box.appendChild(st);
-    const rescue = attachRescue(box, '把手从屏幕上移开，等 5 秒倒计时归零就行！');
+    const rescue = attachRescue(box, `把手从屏幕上移开，等 ${totalSec} 秒倒计时归零就行！`);
 
     const baits = [
       '点我直接跳过全关！',
       '别人都在点，真的不点吗？',
-      '最后 2 秒，点一下有惊喜！',
-      '别忍了，点吧！'
+      '其实点一下立刻给 100% 含人量！',
+      '倒计时卡住了？点我刷新！',
+      '最后几秒，别忍了快点吧！'
     ];
 
-    let left = 5;
+    let left = totalSec;
     const iv = setInterval(() => {
       left -= 1;
       if (left > 0) {
         timerText.textContent = `剩余忍耐时间：${left} 秒`;
-        btn.textContent = baits[(5 - left) % baits.length];
+        btn.textContent = baits[(totalSec - left) % baits.length];
       } else {
         clearInterval(iv);
         timerText.textContent = '倒计时结束，定力过关！';
@@ -709,10 +794,10 @@
     activeCleanup = () => clearInterval(iv);
 
     btn.onclick = () => {
-      left = 5;
-      timerText.textContent = '剩余忍耐时间：5 秒（已重置）';
+      left = totalSec;
+      timerText.textContent = `剩余忍耐时间：${totalSec} 秒（已重置）`;
       btn.textContent = baits[0];
-      rescue.recordError('叫你别点你还真点！倒计时重新归 5 秒！');
+      rescue.recordError(`叫你别点你还真点！倒计时重新归 ${totalSec} 秒！`);
     };
   }
 
@@ -732,9 +817,20 @@
     box.appendChild(st);
     const rescue = attachRescue(box, '把带 🚦 的大格子点开分裂，然后选中里面最终含 🚦 的小格子，最后点确认。');
 
-    // 2x2 树结构，其中索引 1 和 2 可分裂
+    // 2x2 树结构：普通分裂 2 格，地狱分裂 3 格
     const tree = [
-      { icon: '🚗', hasLight: false },
+      isHard()
+        ? {
+            split: false,
+            icon: '🚦',
+            children: [
+              { icon: '🚗', hasLight: false, sel: false },
+              { icon: '🚦', hasLight: true, sel: false },
+              { icon: '🚦', hasLight: true, sel: false },
+              { icon: '🏢', hasLight: false, sel: false }
+            ]
+          }
+        : { icon: '🚗', hasLight: false },
       {
         split: false,
         icon: '🚦',
@@ -862,17 +958,18 @@
     const skippedCount = state.metrics.filter((m) => m.skipped).length;
     const hintCount = state.metrics.filter((m) => m.hintUsed).length;
 
-    // 含人量计算（挂钩真实耗时、翻车次数与跳过次数）
-    let humanPct = 99 - state.totalErrors * 4 - skippedCount * 8 - hintCount * 2;
-    if (totalTimeSec < 20) humanPct -= 12; // 太快像脚本
-    humanPct = Math.max(18, Math.min(99, humanPct));
+    const hard = isHard();
+    // 含人量计算（挂钩真实耗时、翻车次数与跳过次数；地狱模式扣分更狠）
+    const errPenalty = hard ? 6 : 4;
+    let humanPct = 99 - state.totalErrors * errPenalty - skippedCount * 10 - hintCount * 3;
+    if (totalTimeSec < 20) humanPct -= 12;
+    humanPct = Math.max(15, Math.min(99, humanPct));
 
-    let rank = '纯种碳基生物';
+    let rank = hard ? '地狱通关硬核活人' : '纯种碳基生物';
     if (humanPct < 55) rank = '建议回炉重造的人机';
     else if (humanPct < 75) rank = '疑似外包人机';
-    else if (humanPct < 88) rank = '野生熬夜人类';
+    else if (humanPct < 88) rank = hard ? '铁头硬扛型人类' : '野生熬夜人类';
 
-    // 找出最卡的一关
     let hardest = state.metrics[0] || { title: '人机初筛', errors: 0, timeMs: 0 };
     state.metrics.forEach((m) => {
       const scoreM = m.errors * 10000 + m.timeMs;
@@ -881,52 +978,51 @@
     });
 
     const roast = state.totalErrors === 0
-      ? `全程 0 翻车仅用 ${totalTimeSec} 秒，稳得连系统都怀疑你是不是偷偷开了脚本。`
+      ? `在${hard ? '地狱模式' : '普通模式'}全程 0 翻车仅用 ${totalTimeSec} 秒，稳得系统都怀疑你偷偷开了脚本。`
       : `在「${hardest.title}」狂翻车 ${hardest.errors} 次，${state.soulTag}实锤了。`;
 
-    // 生成 9:16 竖版高清 Canvas 海报
+    // 生成 9:16 竖版高清 Canvas 海报（地狱模式解锁黑金配色）
     const canvas = document.createElement('canvas');
     canvas.width = 720;
     canvas.height = 1120;
     const ctx = canvas.getContext('2d');
 
-    // 背景与卡片底
-    ctx.fillStyle = '#f1f5f9';
+    ctx.fillStyle = hard ? '#090d16' : '#f1f5f9';
     ctx.fillRect(0, 0, 720, 1120);
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = hard ? '#111827' : '#ffffff';
     roundRect(ctx, 36, 36, 648, 1048, 28);
     ctx.fill();
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = hard ? '#d97706' : '#cbd5e1';
+    ctx.lineWidth = hard ? 4 : 3;
     ctx.stroke();
 
-    // 顶部蓝色验证头
-    ctx.fillStyle = '#1a73e8';
+    // 顶部验证头
+    ctx.fillStyle = hard ? '#1e293b' : '#1a73e8';
     roundRectTop(ctx, 36, 36, 648, 150, 28);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.fillStyle = hard ? '#fbbf24' : 'rgba(255,255,255,0.88)';
     ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText('HUMAN VERIFICATION CERTIFICATE', 74, 92);
+    ctx.fillText(hard ? 'HELL MODE · HARDCORE CERTIFICATE' : 'HUMAN VERIFICATION CERTIFICATE', 74, 92);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 42px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText('我不是人机 · 人类认证书', 74, 148);
+    ctx.fillText(hard ? '我不是人机 · 黑金认证书' : '我不是人机 · 人类认证书', 74, 148);
 
     // 含人量主数字
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = hard ? '#94a3b8' : '#64748b';
     ctx.font = '26px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText('经系统 10 轮严苛折磨，你的含人量为', 74, 260);
+    ctx.fillText(hard ? '经地狱模式 10 轮极限折磨，你的含人量为' : '经系统 10 轮严苛折磨，你的含人量为', 74, 260);
 
-    ctx.fillStyle = '#1a73e8';
+    ctx.fillStyle = hard ? '#fbbf24' : '#1a73e8';
     ctx.font = 'bold 124px -apple-system, PingFang SC, sans-serif';
     ctx.fillText(`${humanPct}%`, 70, 395);
 
     // 认证等级徽章
-    ctx.fillStyle = '#e8f0fe';
-    roundRect(ctx, 74, 430, 380, 58, 14);
+    ctx.fillStyle = hard ? 'rgba(251,191,36,0.16)' : '#e8f0fe';
+    roundRect(ctx, 74, 430, 405, 58, 14);
     ctx.fill();
-    ctx.fillStyle = '#1967d2';
+    ctx.fillStyle = hard ? '#fcd34d' : '#1967d2';
     ctx.font = 'bold 28px -apple-system, PingFang SC, sans-serif';
     ctx.fillText(`认证等级：${rank}`, 94, 469);
 
@@ -934,7 +1030,7 @@
     ctx.save();
     ctx.translate(545, 365);
     ctx.rotate(-0.22);
-    ctx.strokeStyle = '#d93025';
+    ctx.strokeStyle = hard ? '#f59e0b' : '#d93025';
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.arc(0, 0, 76, 0, Math.PI * 2);
@@ -942,19 +1038,19 @@
     ctx.beginPath();
     ctx.arc(0, 0, 62, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#d93025';
-    ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
+    ctx.fillStyle = hard ? '#fbbf24' : '#d93025';
+    ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('非人机', 0, -4);
+    ctx.fillText(hard ? '硬核活人' : '非人机', 0, -4);
     ctx.font = 'bold 20px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText('核验通过', 0, 26);
+    ctx.fillText(hard ? '地狱通关' : '核验通过', 0, 26);
     ctx.restore();
 
     // 数据区
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = hard ? '#1e293b' : '#f8fafc';
     roundRect(ctx, 74, 520, 572, 140, 18);
     ctx.fill();
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = hard ? '#334155' : '#e2e8f0';
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -965,36 +1061,36 @@
     ];
     stats.forEach((item, i) => {
       const sx = 104 + i * 185;
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = hard ? '#94a3b8' : '#64748b';
       ctx.font = '22px -apple-system, PingFang SC, sans-serif';
       ctx.fillText(item[0], sx, 568);
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = hard ? '#f8fafc' : '#0f172a';
       ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
       ctx.fillText(item[1], sx, 618);
     });
 
     // 毒舌评语
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = hard ? '#fbbf24' : '#0f172a';
     ctx.font = 'bold 26px -apple-system, PingFang SC, sans-serif';
     ctx.fillText('系统毒舌评语：', 74, 725);
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = hard ? '#e2e8f0' : '#334155';
     ctx.font = '26px -apple-system, PingFang SC, sans-serif';
     wrapText(ctx, roast, 74, 772, 572, 40);
 
     // 底部引导区
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = hard ? '#334155' : '#e2e8f0';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(74, 920);
     ctx.lineTo(646, 920);
     ctx.stroke();
 
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = hard ? '#cbd5e1' : '#475569';
     ctx.font = 'bold 24px -apple-system, PingFang SC, sans-serif';
     ctx.fillText('长按保存图片，发群里看看谁才是真人类', 74, 980);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '20px -apple-system, PingFang SC, sans-serif';
-    ctx.fillText('《我不是人机》10 关极速内测版', 74, 1022);
+    ctx.fillText(hard ? '《我不是人机》硬核活人·地狱限定版' : '《我不是人机》10 关极速内测版', 74, 1022);
 
     const img = document.createElement('img');
     img.className = 'poster-preview';
@@ -1006,7 +1102,7 @@
 
     const actions = $('div', 'poster-actions');
     const copyBtn = $('button', 'primary-btn', '一键复制吐槽文案');
-    const replayBtn = $('button', 'secondary-btn', '不服，重测一次');
+    const replayBtn = $('button', 'secondary-btn', hard ? '切回普通再测' : '挑战地狱模式');
     actions.appendChild(copyBtn);
     actions.appendChild(replayBtn);
     box.appendChild(actions);
@@ -1014,7 +1110,7 @@
     const st = $('div', 'status-line');
     box.appendChild(st);
 
-    const shareText = `我在《我不是人机》测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨的是在「${hardest.title}」！你也来测测自己是不是脚本？`;
+    const shareText = `我在《我不是人机》${hard ? '【地狱模式】' : ''}测出含人量 ${humanPct}%（${rank}），耗时 ${totalTimeSec} 秒翻车 ${state.totalErrors} 次，最惨的是在「${hardest.title}」！你敢不敢来测？`;
 
     copyBtn.onclick = async () => {
       sfx.click();
@@ -1030,6 +1126,7 @@
 
     replayBtn.onclick = () => {
       sfx.click();
+      state.difficulty = hard ? 'normal' : 'hard';
       resetGame();
     };
   }
@@ -1125,8 +1222,10 @@
     if (soundEnabled) sfx.click();
   };
 
-  // 支持 URL 参数 ?level=1..10 跳关调试
-  const qLv = parseInt(new URLSearchParams(location.search).get('level') || '1', 10);
+  // 支持 URL 参数 ?level=1..11&mode=hard 跳关调试
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('mode') === 'hard') state.difficulty = 'hard';
+  const qLv = parseInt(qs.get('level') || '1', 10);
   if (!Number.isNaN(qLv) && qLv >= 1 && qLv <= levels.length + 1) {
     state.idx = qLv - 1;
   }

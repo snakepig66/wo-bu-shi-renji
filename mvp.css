@@ -159,7 +159,62 @@ button {
   line-height: 1.45;
 }
 
-/* 第1关：复选框 */
+/* 第1关：难度切换 + 复选框 */
+.diff-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+}
+
+.diff-btn {
+  border: 0;
+  background: transparent;
+  color: #475569;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.diff-btn.active {
+  background: #fff;
+  color: #1a73e8;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.diff-btn.hard.active {
+  background: linear-gradient(135deg, #1e293b, #0f172a);
+  color: #fbbf24;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+}
+
+.diff-note {
+  font-size: 12px;
+  color: #6b7280;
+  margin: 0 0 12px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.diff-note.hard {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.brand-tag.hard {
+  color: #fbbf24;
+  background: #0f172a;
+}
+
 .checkbox-box-card {
   display: flex;
   align-items: center;
@@ -348,6 +403,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: transform 0.22s ease;
 }
 
 .ad-close-real {
