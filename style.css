@@ -45,3 +45,5 @@
 .site-title-zh{display:flex;align-items:center;justify-content:center;gap:7px;font-size:23px;line-height:23px;font-weight:700;white-space:nowrap}.title-robot{width:27px;height:27px;flex:0 0 auto}
 
 .certificate-view{max-width:520px;margin:70px auto 30px;text-align:center}.certificate-canvas{display:block;width:min(100%,430px);height:auto;margin:0 auto;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.14)}.certificate-actions{display:flex;justify-content:center;gap:10px;margin-top:16px;flex-wrap:wrap}.cert-copy{border-color:#d1d5db}.cert-note{min-height:24px;margin:12px 20px 30px;color:#4b5563;font-size:14px;line-height:1.5;word-break:break-all}
+
+.inventor-fallback{background:#fff;border:1px solid #d3d3d3;margin:18px;padding:28px 22px;text-align:left;line-height:1.7;color:#202124}.inventor-fallback b{display:block;text-align:center;font-size:20px;margin-bottom:16px}.inventor-fallback p{margin:10px 0}
