@@ -1089,3 +1089,100 @@ body.mode-hard [role="button"]:focus-visible {
   font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+.product-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+}
+
+.product-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #e0f2fe, #dbeafe);
+  color: #1d4ed8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.product-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.product-info b {
+  font-size: 14.5px;
+  color: #111827;
+}
+
+.product-info small {
+  color: #6b7280;
+  font-size: 12.5px;
+}
+
+.quote-list .option-btn {
+  position: relative;
+  padding-left: 38px;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.quote-list .option-btn::before {
+  content: "“";
+  position: absolute;
+  left: 13px;
+  top: 8px;
+  font-size: 30px;
+  line-height: 1;
+  color: #cbd5e1;
+  font-family: Georgia, serif;
+}
+
+.scenario-list .option-btn {
+  background: #fff;
+  border-radius: 8px;
+  padding: 14px 15px;
+}
+
+.chat-box {
+  position: relative;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+}
+
+.chat-sender {
+  margin-left: 40px;
+  color: #4b5563;
+}
+
+.chat-bubble {
+  position: relative;
+  margin-left: 40px;
+  border-radius: 4px 12px 12px 12px;
+}
+
+.chat-bubble::before {
+  content: "";
+  position: absolute;
+  left: -40px;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 50% 34%, #f8fafc 0 4px, transparent 4.5px),
+    radial-gradient(circle at 50% 82%, #f8fafc 0 8px, transparent 8.5px),
+    linear-gradient(135deg, #94a3b8, #64748b);
+}
+
+.chat-option {
+  background: #fff;
+  border-radius: 8px;
+}

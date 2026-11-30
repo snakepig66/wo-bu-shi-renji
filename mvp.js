@@ -804,7 +804,7 @@
     box.appendChild(list);
     const st = $('div', 'status-line');
     box.appendChild(st);
-    const rescue = attachRescue(box, '按国内微信社交真实痛点来选，越扎心那个越对。');
+    const rescue = attachRescue(box, '按常见中文语境理解，选择最接近真实含义的一项。');
 
     function renderQ() {
       const q = questions[qIdx];
@@ -812,7 +812,7 @@
       bubbleEl.textContent = q.msg;
       list.innerHTML = '';
       q.options.forEach((opt, i) => {
-        const btn = $('button', 'option-btn', opt);
+        const btn = $('button', 'option-btn chat-option', opt);
         btn.onclick = () => {
           if (btn.disabled) return;
           if (i === q.correct) {
@@ -852,14 +852,17 @@
       { label: '算了不买了，直接关掉购物 App', right: false, err: '这确实省钱，但不符合本题要求。' }
     ]);
 
-    const list = $('div', 'option-list');
+    const list = $('div', 'option-list product-list');
     box.appendChild(list);
     const st = $('div', 'status-line');
     box.appendChild(st);
     const rescue = attachRescue(box, '300 - 248 = 52，选刚好 ≥ 52 元且最便宜的那个。');
 
     items.forEach((it) => {
-      const btn = $('button', 'option-btn', it.label);
+      const btn = $('button', 'option-btn product-option');
+      const word = it.label.includes('纸巾') ? '纸' : it.label.includes('垃圾袋') ? '袋' : it.label.includes('耳机') ? '机' : '退';
+      const parts = it.label.split('→');
+      btn.innerHTML = `<span class="product-thumb">${word}</span><span class="product-info"><b>${parts[0].trim()}</b><small>${(parts[1] || '').trim()}</small></span>`;
       btn.onclick = () => {
         if (btn.disabled) return;
         if (it.right) {
@@ -904,7 +907,7 @@
       }
     ]);
 
-    const list = $('div', 'option-list');
+    const list = $('div', 'option-list quote-list');
     box.appendChild(list);
     const st = $('div', 'status-line');
     box.appendChild(st);
@@ -1118,7 +1121,7 @@
       { label: '假装没看见，明天再解释', tag: '明天再解释的人' }
     ];
 
-    const list = $('div', 'option-list');
+    const list = $('div', 'option-list scenario-list');
     box.appendChild(list);
     const st = $('div', 'status-line');
     box.appendChild(st);
